@@ -37,10 +37,10 @@ export const theme = {
     caution: '#F59E0B',          // Ámbar (Fatiga moderada)
     danger: '#EF4444',           // Rojo carmín (Fallo / RIR 0 / Sobrecarga)
     info: '#38BDF8',
-    primary: '#00ff88',          // Fallback compatibilidad
-    primaryMuted: '#0d2818',
-    secondary: '#ff4d4d',
-    warning: '#ffb703',
+    primary: '#38BDF8',          // Fallback compatibilidad Zinc OLED
+    primaryMuted: 'rgba(56, 189, 248, 0.12)',
+    secondary: '#EF4444',
+    warning: '#F59E0B',
   },
   spacing: {
     xs: 4,

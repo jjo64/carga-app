@@ -16,6 +16,19 @@ export interface AchievementBadge {
   xpReward: number
 }
 
+export interface WeeklyChallenge {
+  id: string
+  title: string
+  subtitle: string
+  category: 'workout' | 'nutrition' | 'steps'
+  currentValue: number
+  targetValue: number
+  unit: string
+  progress: number // 0 to 1
+  completed: boolean
+  xpReward: number
+}
+
 export interface UserGamificationState {
   level: number
   levelTitle: string
@@ -27,22 +40,24 @@ export interface UserGamificationState {
   currentStreakDays: number
   badges: AchievementBadge[]
   unlockedBadgesCount: number
+  weeklyChallenges: WeeklyChallenge[]
+  completedWeeklyCount: number
 }
 
 const STORAGE_KEY_GAMIFICATION = '@carga_gamification_state_v1'
 const STORAGE_KEY_STORE_REVIEW = '@carga_store_review_prompted_v1'
 
 const LEVEL_TITLES: { minLevel: number; title: string }[] = [
-  { minLevel: 20, title: 'Titán Legendario 🏆' },
-  { minLevel: 13, title: 'Máster de Hipertrofia ⚡' },
-  { minLevel: 8, title: 'Atleta de Élite 💎' },
-  { minLevel: 4, title: 'Guerrero de Hierro 🛡️' },
-  { minLevel: 1, title: 'Atleta Inicial 🌱' },
+  { minLevel: 20, title: 'Titán Legendario' },
+  { minLevel: 13, title: 'Máster de Hipertrofia' },
+  { minLevel: 8, title: 'Atleta de Élite' },
+  { minLevel: 4, title: 'Guerrero de Hierro' },
+  { minLevel: 1, title: 'Atleta Inicial' },
 ]
 
 export function getLevelTitle(level: number): string {
   const found = LEVEL_TITLES.find((t) => level >= t.minLevel)
-  return found ? found.title : 'Atleta Inicial 🌱'
+  return found ? found.title : 'Atleta Inicial'
 }
 
 /**
@@ -50,18 +65,109 @@ export function getLevelTitle(level: number): string {
  */
 export const gamificationService = {
   /**
-   * Calcula el estado completo de niveles, XP y medallas desbloqueadas
+   * Calcula el estado completo de niveles, XP, retos semanales y medallas desbloqueadas
    */
   calculateGamificationState(params: {
     history: UserWorkoutHistoryItem[]
     currentStreakDays: number
     todaySteps?: number
+    weeklySteps?: number
     verifiedCount?: number
+    nutritionDays?: {
+      date: string
+      calories: number
+      protein: number
+      targetProtein: number
+      mealCount: number
+    }[]
   }): UserGamificationState {
-    const { history, currentStreakDays, todaySteps = 0, verifiedCount = 0 } = params
+    const {
+      history,
+      currentStreakDays,
+      todaySteps = 0,
+      weeklySteps = 0,
+      verifiedCount = 0,
+      nutritionDays = [],
+    } = params
 
     const totalWorkouts = history.length
     const totalVolumeKg = history.reduce((acc, curr) => acc + (curr.volumeKg || 0), 0)
+
+    // Ventana de la semana actual (Lunes a Domingo)
+    const now = new Date()
+    const dayOfWeek = (now.getDay() + 6) % 7
+    const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - dayOfWeek)
+    const weekStartMs = weekStart.getTime()
+    const weekStartStr = `${weekStart.getFullYear()}-${String(weekStart.getMonth() + 1).padStart(2, '0')}-${String(weekStart.getDate()).padStart(2, '0')}`
+
+    const workoutsThisWeek = history.filter(
+      (w) => new Date(w.finishedAt || w.date).getTime() >= weekStartMs
+    ).length
+
+    const totalNutritionDays = nutritionDays.filter((d) => d.mealCount > 0).length
+    const totalProteinGoalDays = nutritionDays.filter(
+      (d) => d.mealCount > 0 && d.targetProtein > 0 && d.protein >= d.targetProtein * 0.9
+    ).length
+
+    const thisWeekNutrition = nutritionDays.filter((d) => d.date >= weekStartStr)
+    const loggedDaysThisWeek = thisWeekNutrition.filter((d) => d.mealCount > 0).length
+    const proteinDaysThisWeek = thisWeekNutrition.filter(
+      (d) => d.mealCount > 0 && d.targetProtein > 0 && d.protein >= d.targetProtein * 0.9
+    ).length
+
+    const effectiveWeeklySteps = Math.max(todaySteps, weeklySteps)
+
+    // Retos Semanales Activos
+    const weeklyChallenges: WeeklyChallenge[] = [
+      {
+        id: 'weekly_workouts',
+        title: '4 Sesiones esta semana',
+        subtitle: 'Completa tus entrenamientos planificados',
+        category: 'workout',
+        currentValue: workoutsThisWeek,
+        targetValue: 4,
+        unit: 'sesiones',
+        progress: Math.min(1, workoutsThisWeek / 4),
+        completed: workoutsThisWeek >= 4,
+        xpReward: 200,
+      },
+      {
+        id: 'weekly_protein',
+        title: 'Objetivo de Proteína',
+        subtitle: 'Alcanza ≥90% de tu meta proteica',
+        category: 'nutrition',
+        currentValue: proteinDaysThisWeek,
+        targetValue: 5,
+        unit: 'días',
+        progress: Math.min(1, proteinDaysThisWeek / 5),
+        completed: proteinDaysThisWeek >= 5,
+        xpReward: 180,
+      },
+      {
+        id: 'weekly_nutrition_logs',
+        title: 'Diario Nutricional',
+        subtitle: 'Registra comidas 5 días esta semana',
+        category: 'nutrition',
+        currentValue: loggedDaysThisWeek,
+        targetValue: 5,
+        unit: 'días',
+        progress: Math.min(1, loggedDaysThisWeek / 5),
+        completed: loggedDaysThisWeek >= 5,
+        xpReward: 150,
+      },
+      {
+        id: 'weekly_steps',
+        title: 'Meta 35K Pasos',
+        subtitle: 'Mantén actividad diaria NEAT',
+        category: 'steps',
+        currentValue: effectiveWeeklySteps,
+        targetValue: 35000,
+        unit: 'pasos',
+        progress: Math.min(1, effectiveWeeklySteps / 35000),
+        completed: effectiveWeeklySteps >= 35000,
+        xpReward: 150,
+      },
+    ]
 
     // Definición de Medallas
     const badges: AchievementBadge[] = [
@@ -77,6 +183,42 @@ export const gamificationService = {
         currentValue: totalWorkouts,
         targetValue: 1,
         xpReward: 100,
+      },
+      {
+        id: 'first_meal_log',
+        title: 'Nutrición Activa',
+        description: 'Registra tu primer día de alimentación',
+        icon: '🥗',
+        category: 'nutrition',
+        unlocked: totalNutritionDays >= 1,
+        progress: Math.min(1, totalNutritionDays / 1),
+        currentValue: totalNutritionDays,
+        targetValue: 1,
+        xpReward: 80,
+      },
+      {
+        id: 'protein_consistency_5',
+        title: 'Meta Proteica',
+        description: 'Cumple tu objetivo de proteína 5 días',
+        icon: '🥩',
+        category: 'nutrition',
+        unlocked: totalProteinGoalDays >= 5,
+        progress: Math.min(1, totalProteinGoalDays / 5),
+        currentValue: totalProteinGoalDays,
+        targetValue: 5,
+        xpReward: 200,
+      },
+      {
+        id: 'nutrition_days_14',
+        title: 'Control Metabólico',
+        description: 'Registra tu alimentación 14 días en el mes',
+        icon: '📊',
+        category: 'nutrition',
+        unlocked: totalNutritionDays >= 14,
+        progress: Math.min(1, totalNutritionDays / 14),
+        currentValue: totalNutritionDays,
+        targetValue: 14,
+        xpReward: 350,
       },
       {
         id: 'streak_3',
@@ -156,9 +298,13 @@ export const gamificationService = {
     let totalXp = 0
     totalXp += totalWorkouts * 100 // 100 XP por entreno
     totalXp += currentStreakDays * 25 // 25 XP por día de racha
+    totalXp += totalNutritionDays * 20 // 20 XP por día registrado
     totalXp += verifiedCount * 50 // 50 XP por producto verificado
     badges.forEach((b) => {
       if (b.unlocked) totalXp += b.xpReward
+    })
+    weeklyChallenges.forEach((c) => {
+      if (c.completed) totalXp += c.xpReward
     })
 
     // Nivel: Cada nivel requiere N * 350 XP
@@ -182,6 +328,8 @@ export const gamificationService = {
       currentStreakDays,
       badges,
       unlockedBadgesCount: badges.filter((b) => b.unlocked).length,
+      weeklyChallenges,
+      completedWeeklyCount: weeklyChallenges.filter((c) => c.completed).length,
     }
   },
 

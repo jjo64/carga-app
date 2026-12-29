@@ -140,16 +140,16 @@ export default function PainAdaptorModal({
         <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 20) }]}>
           {/* Header */}
           <View style={styles.header}>
-            <View>
+            <View style={{ flex: 1, marginRight: 10 }}>
               <View style={styles.badgeRow}>
                 <ShieldAlert size={14} color="#F59E0B" />
                 <Text style={styles.badgeText}>PAIN ADAPTOR EN VIVO</Text>
               </View>
-              <Text style={styles.headerTitle}>Adaptar por Molestia o Dolor</Text>
-              <Text style={styles.currentExSubtitle}>Ejercicio actual: {currentExerciseName}</Text>
+              <Text style={styles.headerTitle} numberOfLines={1}>Adaptar por Molestia o Dolor</Text>
+              <Text style={styles.currentExSubtitle} numberOfLines={1}>Ejercicio actual: {currentExerciseName}</Text>
             </View>
             <TouchableOpacity onPress={handleClose} style={styles.closeBtn}>
-              <X size={20} color="#94A3B8" />
+              <X size={20} color="#A1A1AA" />
             </TouchableOpacity>
           </View>
 
@@ -197,11 +197,13 @@ export default function PainAdaptorModal({
                           styles.painLvlText,
                           painLevel === lvl && styles.painLvlTextActive,
                         ]}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
                       >
                         {lvl === 2
                           ? 'Leve'
                           : lvl === 4
-                          ? 'Moderado'
+                          ? 'Mod.'
                           : lvl === 6
                           ? 'Molesto'
                           : lvl === 8
@@ -245,11 +247,11 @@ export default function PainAdaptorModal({
                   disabled={loading}
                 >
                   {loading ? (
-                    <ActivityIndicator color="#0F172A" />
+                    <ActivityIndicator color="#09090B" />
                   ) : (
                     <>
-                      <Sparkles size={18} color="#0F172A" />
-                      <Text style={styles.analyzeBtnText}>Buscar Variante Segura (~300ms)</Text>
+                      <Sparkles size={18} color="#09090B" />
+                      <Text style={styles.analyzeBtnText}>Buscar Variante Segura</Text>
                     </>
                   )}
                 </TouchableOpacity>
@@ -319,7 +321,7 @@ export default function PainAdaptorModal({
 
                 {/* Botón Aplicar */}
                 <TouchableOpacity style={styles.applyBtn} onPress={handleConfirm}>
-                  <Check size={20} color="#0F172A" />
+                  <Check size={20} color="#09090B" />
                   <Text style={styles.applyBtnText}>Reemplazar Ejercicio en la Sesión</Text>
                 </TouchableOpacity>
 
@@ -345,13 +347,13 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   sheet: {
-    backgroundColor: '#090D16',
+    backgroundColor: '#121215',
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     maxHeight: '90%',
     paddingBottom: Platform.OS === 'ios' ? 40 : 20,
     borderWidth: 1,
-    borderColor: '#1E293B',
+    borderColor: '#27272A',
   },
   header: {
     flexDirection: 'row',
@@ -361,7 +363,7 @@ const styles = StyleSheet.create({
     paddingTop: 20,
     paddingBottom: 14,
     borderBottomWidth: 1,
-    borderBottomColor: '#1E293B',
+    borderBottomColor: '#27272A',
   },
   badgeRow: {
     flexDirection: 'row',
@@ -376,12 +378,12 @@ const styles = StyleSheet.create({
     letterSpacing: 0.8,
   },
   headerTitle: {
-    color: '#F8FAFC',
+    color: '#FAFAFA',
     fontSize: 18,
     fontWeight: '700',
   },
   currentExSubtitle: {
-    color: '#94A3B8',
+    color: '#A1A1AA',
     fontSize: 12,
     marginTop: 2,
   },
@@ -389,7 +391,9 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: '#1E293B',
+    backgroundColor: '#18181B',
+    borderWidth: 1,
+    borderColor: '#27272A',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -397,7 +401,7 @@ const styles = StyleSheet.create({
     padding: 20,
   },
   sectionLabel: {
-    color: '#CBD5E1',
+    color: '#D4D4D8',
     fontSize: 13,
     fontWeight: '700',
     marginBottom: 10,
@@ -412,19 +416,19 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   pillBtn: {
-    backgroundColor: '#0F172A',
+    backgroundColor: '#18181B',
     paddingVertical: 9,
     paddingHorizontal: 14,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#1E293B',
+    borderColor: '#27272A',
   },
   pillBtnActive: {
-    backgroundColor: '#78350F30',
+    backgroundColor: 'rgba(245, 158, 11, 0.14)',
     borderColor: '#F59E0B',
   },
   pillBtnText: {
-    color: '#94A3B8',
+    color: '#A1A1AA',
     fontSize: 12,
     fontWeight: '600',
   },
@@ -434,26 +438,27 @@ const styles = StyleSheet.create({
   },
   painLevelsRow: {
     flexDirection: 'row',
-    gap: 6,
+    gap: 5,
   },
   painLvlBtn: {
     flex: 1,
-    backgroundColor: '#0F172A',
+    backgroundColor: '#18181B',
     paddingVertical: 10,
+    paddingHorizontal: 3,
     borderRadius: 10,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#1E293B',
+    borderColor: '#27272A',
   },
   painLvlBtnActive: {
-    backgroundColor: '#78350F30',
+    backgroundColor: 'rgba(245, 158, 11, 0.14)',
     borderColor: '#F59E0B',
   },
   painLvlHigh: {
-    borderColor: '#EF444430',
+    borderColor: 'rgba(239, 68, 68, 0.35)',
   },
   painLvlText: {
-    color: '#94A3B8',
+    color: '#A1A1AA',
     fontSize: 11,
     fontWeight: '700',
   },
@@ -461,7 +466,7 @@ const styles = StyleSheet.create({
     color: '#F59E0B',
   },
   painLvlSub: {
-    color: '#64748B',
+    color: '#71717A',
     fontSize: 9,
     marginTop: 2,
   },
@@ -473,20 +478,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#0F172A',
+    backgroundColor: '#18181B',
     paddingVertical: 9,
     paddingHorizontal: 12,
     borderRadius: 10,
     marginRight: 8,
     borderWidth: 1,
-    borderColor: '#1E293B',
+    borderColor: '#27272A',
   },
   equipPillActive: {
-    backgroundColor: '#0B2238',
-    borderColor: '#0284C7',
+    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+    borderColor: '#38BDF8',
   },
   equipPillText: {
-    color: '#94A3B8',
+    color: '#A1A1AA',
     fontSize: 12,
     fontWeight: '600',
   },
@@ -499,14 +504,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: '#38BDF8',
+    backgroundColor: '#FAFAFA',
     paddingVertical: 14,
     borderRadius: 14,
     marginTop: 10,
     marginBottom: 20,
   },
   analyzeBtnText: {
-    color: '#0F172A',
+    color: '#09090B',
     fontSize: 15,
     fontWeight: '800',
   },
@@ -514,12 +519,12 @@ const styles = StyleSheet.create({
     paddingBottom: 20,
   },
   comparisonCard: {
-    backgroundColor: '#0F172A',
+    backgroundColor: '#18181B',
     borderRadius: 16,
     padding: 16,
     marginBottom: 14,
     borderWidth: 1,
-    borderColor: '#1E293B',
+    borderColor: '#27272A',
   },
   exComparisonBox: {
     marginBottom: 10,
@@ -529,19 +534,19 @@ const styles = StyleSheet.create({
     marginBottom: 0,
   },
   exCompLabel: {
-    color: '#94A3B8',
+    color: '#71717A',
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 0.8,
     marginBottom: 2,
   },
   exCompOldName: {
-    color: '#94A3B8',
+    color: '#A1A1AA',
     fontSize: 14,
     textDecorationLine: 'line-through',
   },
   exCompNewName: {
-    color: '#F8FAFC',
+    color: '#FAFAFA',
     fontSize: 16,
     fontWeight: '800',
   },
@@ -555,12 +560,12 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   reasonCard: {
-    backgroundColor: '#0B2238',
+    backgroundColor: 'rgba(124, 58, 237, 0.1)',
     borderRadius: 14,
     padding: 14,
     marginBottom: 12,
     borderWidth: 1,
-    borderColor: '#0284C740',
+    borderColor: 'rgba(167, 139, 250, 0.3)',
   },
   reasonTitleRow: {
     flexDirection: 'row',
@@ -569,25 +574,25 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   reasonTitle: {
-    color: '#38BDF8',
+    color: '#C4B5FD',
     fontSize: 13,
     fontWeight: '700',
   },
   reasonText: {
-    color: '#CBD5E1',
+    color: '#D4D4D8',
     fontSize: 12,
     lineHeight: 18,
   },
   cuesCard: {
-    backgroundColor: '#0F172A',
+    backgroundColor: '#18181B',
     borderRadius: 14,
     padding: 14,
     marginBottom: 14,
     borderWidth: 1,
-    borderColor: '#1E293B',
+    borderColor: '#27272A',
   },
   cuesTitle: {
-    color: '#F8FAFC',
+    color: '#FAFAFA',
     fontSize: 13,
     fontWeight: '700',
     marginBottom: 8,
@@ -604,7 +609,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   cueText: {
-    color: '#94A3B8',
+    color: '#A1A1AA',
     fontSize: 12,
     flex: 1,
     lineHeight: 17,
@@ -616,18 +621,18 @@ const styles = StyleSheet.create({
   },
   paramBox: {
     flex: 1,
-    backgroundColor: '#1E293B',
+    backgroundColor: '#27272A',
     paddingVertical: 10,
     borderRadius: 10,
     alignItems: 'center',
   },
   paramVal: {
-    color: '#F8FAFC',
+    color: '#FAFAFA',
     fontSize: 15,
     fontWeight: '800',
   },
   paramLabel: {
-    color: '#94A3B8',
+    color: '#A1A1AA',
     fontSize: 10,
     marginTop: 2,
   },
@@ -636,13 +641,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: '#38BDF8',
+    backgroundColor: '#FAFAFA',
     paddingVertical: 14,
     borderRadius: 14,
     marginBottom: 10,
   },
   applyBtnText: {
-    color: '#0F172A',
+    color: '#09090B',
     fontSize: 15,
     fontWeight: '800',
   },
@@ -651,7 +656,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   retryBtnText: {
-    color: '#94A3B8',
+    color: '#A1A1AA',
     fontSize: 13,
     fontWeight: '600',
   },

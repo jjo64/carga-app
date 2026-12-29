@@ -29,6 +29,7 @@ import RoutineAnatomicalCover from '@/components/visuals/RoutineAnatomicalCover'
 import AddExerciseModal from '@/components/workout/AddExerciseModal'
 import ExerciseDetailModal from '@/components/workout/ExerciseDetailModal'
 import CreateRoutineModal from '@/components/workout/CreateRoutineModal'
+import AiRoutineGeneratorModal from '@/components/workout/AiRoutineGeneratorModal'
 import { ExerciseDefinition } from '@/constants/exerciseDatabase'
 import { useLanguage } from '@/lib/i18n'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -37,6 +38,7 @@ import {
   parseRoutineDays,
   cleanRoutineDescription,
 } from '@/lib/hooks/useWorkout'
+import { useActiveWorkout } from '@/lib/hooks/useActiveWorkout'
 import { Routine } from '@/types'
 
 export default function WorkoutScreen() {
@@ -44,8 +46,11 @@ export default function WorkoutScreen() {
   const insets = useSafeAreaInsets()
   const { t } = useLanguage()
   const { routines, loading: routinesLoading, deleteRoutine, reorderRoutines } = useRoutines()
+  const { activeWorkout } = useActiveWorkout()
+  const hasFloatingBar = Boolean(activeWorkout?.isMinimized)
 
   const [showCreateRoutineModal, setShowCreateRoutineModal] = useState(false)
+  const [showAiGenerator, setShowAiGenerator] = useState(false)
   const [editingRoutine, setEditingRoutine] = useState<Routine | null>(null)
   const [activeMenuRoutine, setActiveMenuRoutine] = useState<any | null>(null)
   const [routineToDelete, setRoutineToDelete] = useState<any | null>(null)
@@ -147,10 +152,7 @@ export default function WorkoutScreen() {
         {/* Custom AI Routine Pill Button */}
         <TouchableOpacity
           style={styles.aiBanner}
-          onPress={() => {
-            setEditingRoutine(null)
-            setShowCreateRoutineModal(true)
-          }}
+          onPress={() => setShowAiGenerator(true)}
           activeOpacity={0.85}
         >
           <Sparkles color="#C4B5FD" size={17} strokeWidth={1.75} />
@@ -160,7 +162,10 @@ export default function WorkoutScreen() {
 
       {/* ── Routine Cards List ── */}
       <ScrollView
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 48 }]}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: insets.bottom + (hasFloatingBar ? 104 : 40) },
+        ]}
         showsVerticalScrollIndicator={false}
       >
         {routinesLoading ? (
@@ -425,6 +430,12 @@ export default function WorkoutScreen() {
           setShowCreateRoutineModal(false)
           setEditingRoutine(null)
         }}
+      />
+
+      {/* ── Direct AI Routine Generator Modal ── */}
+      <AiRoutineGeneratorModal
+        visible={showAiGenerator}
+        onClose={() => setShowAiGenerator(false)}
       />
 
       {/* ── Search Exercise Database Modal ── */}

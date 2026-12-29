@@ -1,11 +1,13 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useWorkoutHistory, calculateStreak } from './useWorkout'
 import { useSteps } from './useSteps'
-import { gamificationService, UserGamificationState } from '../services/gamificationService'
+import { useNutrition } from './useNutrition'
+import { gamificationService } from '../services/gamificationService'
 
 export function useGamification() {
   const { history } = useWorkoutHistory()
-  const { todayRecord: todaySteps } = useSteps()
+  const { todayRecord: todaySteps, weeklySteps } = useSteps()
+  const { history30Days } = useNutrition()
 
   const currentStreak = useMemo(() => calculateStreak(history), [history])
 
@@ -14,8 +16,10 @@ export function useGamification() {
       history,
       currentStreakDays: currentStreak,
       todaySteps: todaySteps?.steps || 0,
+      weeklySteps,
+      nutritionDays: history30Days?.days || [],
     })
-  }, [history, currentStreak, todaySteps])
+  }, [history, currentStreak, todaySteps, weeklySteps, history30Days])
 
   useEffect(() => {
     // Check if store review can be prompted after workouts

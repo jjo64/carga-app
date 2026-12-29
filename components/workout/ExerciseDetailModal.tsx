@@ -36,7 +36,7 @@ export default function ExerciseDetailModal({ exercise, visible, onClose }: Prop
   const handleShare = async () => {
     try {
       await Share.share({
-        message: `Detalles del ejercicio: ${exercise.name} (${exercise.muscleGroup || exercise.category}) en FitAI.`,
+        message: `Detalles del ejercicio: ${exercise.name} (${exercise.muscleGroup || exercise.category}) en Carga App.`,
       })
     } catch (e) {
       console.log('Share error:', e)

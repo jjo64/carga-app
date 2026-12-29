@@ -13,12 +13,14 @@ import {
   Share,
   Switch,
   Image,
+  KeyboardAvoidingView,
 } from 'react-native'
 import * as ImagePicker from 'expo-image-picker'
 import * as FileSystem from 'expo-file-system'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useRouter } from 'expo-router'
+import { useActiveWorkout } from '@/lib/hooks/useActiveWorkout'
 import {
   Settings,
   Share2,
@@ -186,6 +188,8 @@ export default function ProfileScreen() {
   const { language, setLanguage, t } = useLanguage()
   const { history, loading: historyLoading, deleteWorkout, updateWorkout } = useWorkoutHistory()
   const { routines } = useRoutines()
+  const { activeWorkout } = useActiveWorkout()
+  const hasFloatingBar = Boolean(activeWorkout?.isMinimized)
   const {
     measurements,
     latestMeasurement,
@@ -268,28 +272,27 @@ export default function ProfileScreen() {
   const [activeExerciseForPR, setActiveExerciseForPR] = useState<ExerciseDefinition | null>(null)
   const [exerciseSearchQuery, setExerciseSearchQuery] = useState('')
 
-  // Calendar State (Defaults to current date 2026-09)
-  const currentDateNow = new Date()
-  const [currentCalendarDate, setCurrentCalendarDate] = useState(new Date(2026, 8, 2)) // Sept 2026
+  // Calendar State (Defaults to today's real date)
+  const currentDateNow = useMemo(() => new Date(), [])
+  const [currentCalendarDate, setCurrentCalendarDate] = useState(new Date())
   const [selectedCalendarDay, setSelectedCalendarDay] = useState<string>(
-    new Date(2026, 8, 2).toISOString().split('T')[0]
+    new Date().toISOString().split('T')[0]
   )
+  const [selectedCalendarMonthKey, setSelectedCalendarMonthKey] = useState<string>('recent')
+  const [showCalendarMonthPicker, setShowCalendarMonthPicker] = useState(false)
 
-  // New Measurement Form State
+  // New Measurement Form State (clean inputs, never fake pre-filled values)
   const [newMeasureDate, setNewMeasureDate] = useState(new Date().toISOString().split('T')[0])
-  const [newWeight, setNewWeight] = useState(
-    latestMeasurement?.weightKg?.toString() ||
-    profile?.weight_kg?.toString() ||
-    profile?.initial_weight_kg?.toString() ||
-    ''
-  )
-  const [newChest, setNewChest] = useState(latestMeasurement?.chestCm?.toString() || '104')
-  const [newWaist, setNewWaist] = useState(latestMeasurement?.waistCm?.toString() || '84')
-  const [newHips, setNewHips] = useState(latestMeasurement?.hipsCm?.toString() || '99')
-  const [newBiceps, setNewBiceps] = useState(latestMeasurement?.bicepsCm?.toString() || '38.5')
-  const [newThigh, setNewThigh] = useState(latestMeasurement?.thighCm?.toString() || '59')
-  const [newCalves, setNewCalves] = useState(latestMeasurement?.calvesCm?.toString() || '38')
-  const [newNeck, setNewNeck] = useState(latestMeasurement?.neckCm?.toString() || '39')
+  const [newWeight, setNewWeight] = useState('')
+  const [newBodyFat, setNewBodyFat] = useState('')
+  const [newMuscleMass, setNewMuscleMass] = useState('')
+  const [newChest, setNewChest] = useState('')
+  const [newWaist, setNewWaist] = useState('')
+  const [newHips, setNewHips] = useState('')
+  const [newBiceps, setNewBiceps] = useState('')
+  const [newThigh, setNewThigh] = useState('')
+  const [newCalves, setNewCalves] = useState('')
+  const [newNeck, setNewNeck] = useState('')
   const [newMeasureNotes, setNewMeasureNotes] = useState('')
 
   const displayName = profile?.name || name || 'Usuario'
@@ -491,12 +494,10 @@ export default function ProfileScreen() {
 
   const selectedDayWorkouts = workoutsByDate[selectedCalendarDay] || []
 
-  // Month and Year Calculations for Calendar
-  const currentYear = 2026
-  const currentMonth = 8 // September (0-indexed = 8)
+  // Dynamic Month and Year Calculations for Calendar (real date, never frozen)
   const monthNames = [
     'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
-    'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
+    'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre',
   ]
 
   const weekdayLabels = useMemo(() => {
@@ -515,15 +516,53 @@ export default function ProfileScreen() {
     return names[d.getDay()]
   }
 
-  // Generate calendar months to display: September 2026 and August 2026 (up to current month only)
-  const calendarMonthsToRender = useMemo(() => {
-    const months = []
-    // 1. Current Month (Septiembre 2026)
-    months.push({ year: 2026, month: 8, name: 'Septiembre de 2026', daysCount: 30 })
-    // 2. Previous Month (Agosto 2026)
-    months.push({ year: 2026, month: 7, name: 'Agosto de 2026', daysCount: 31 })
+  // Generate dynamic last 12 months up to today's actual month
+  const allCalendarMonths = useMemo(() => {
+    const now = new Date()
+    const months: Array<{ key: string; year: number; month: number; name: string; shortName: string; daysCount: number }> = []
+    for (let i = 0; i < 12; i++) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
+      const y = d.getFullYear()
+      const m = d.getMonth()
+      const daysCount = new Date(y, m + 1, 0).getDate()
+      const key = `${y}-${String(m + 1).padStart(2, '0')}`
+      months.push({
+        key,
+        year: y,
+        month: m,
+        name: `${monthNames[m]} de ${y}`,
+        shortName: `${monthNames[m].slice(0, 3)} ${y}`,
+        daysCount,
+      })
+    }
     return months
   }, [])
+
+  const calendarMonthsToRender = useMemo(() => {
+    if (selectedCalendarMonthKey === 'recent') {
+      return allCalendarMonths.slice(0, 3)
+    }
+    if (selectedCalendarMonthKey === 'year') {
+      return allCalendarMonths
+    }
+    const found = allCalendarMonths.filter((m) => m.key === selectedCalendarMonthKey)
+    return found.length > 0 ? found : allCalendarMonths.slice(0, 3)
+  }, [allCalendarMonths, selectedCalendarMonthKey])
+
+  const restDaysCountInView = useMemo(() => {
+    const now = new Date()
+    const todayStr = now.toISOString().split('T')[0]
+    let restCount = 0
+    calendarMonthsToRender.forEach((mObj) => {
+      for (let day = 1; day <= mObj.daysCount; day++) {
+        const dayStr = `${mObj.year}-${String(mObj.month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+        if (dayStr <= todayStr && (!workoutsByDate[dayStr] || workoutsByDate[dayStr].length === 0)) {
+          restCount++
+        }
+      }
+    })
+    return restCount
+  }, [calendarMonthsToRender, workoutsByDate])
 
   // Profile Save
   async function handleSaveProfile() {
@@ -718,20 +757,55 @@ export default function ProfileScreen() {
 
   // Save new body measurement
   const handleSaveMeasurement = async () => {
+    const parseOpt = (val: string) => {
+      const n = parseFloat(val.replace(',', '.'))
+      return !isNaN(n) && n > 0 ? n : null
+    }
+    const weightVal = parseOpt(newWeight)
+    const fatVal = parseOpt(newBodyFat)
+    const muscleVal = parseOpt(newMuscleMass)
+    const chestVal = parseOpt(newChest)
+    const waistVal = parseOpt(newWaist)
+    const hipsVal = parseOpt(newHips)
+    const bicepsVal = parseOpt(newBiceps)
+    const thighVal = parseOpt(newThigh)
+    const calvesVal = parseOpt(newCalves)
+    const neckVal = parseOpt(newNeck)
+
+    if (
+      !weightVal && !fatVal && !muscleVal && !chestVal && !waistVal &&
+      !hipsVal && !bicepsVal && !thighVal && !calvesVal && !neckVal
+    ) {
+      Alert.alert('Campos vacíos', 'Ingresa al menos una medida corporal o peso para registrar.')
+      return
+    }
+
     await addMeasurement({
       date: newMeasureDate,
-      weightKg: parseFloat(newWeight) || null,
-      chestCm: parseFloat(newChest) || null,
-      waistCm: parseFloat(newWaist) || null,
-      hipsCm: parseFloat(newHips) || null,
-      bicepsCm: parseFloat(newBiceps) || null,
-      thighCm: parseFloat(newThigh) || null,
-      calvesCm: parseFloat(newCalves) || null,
-      neckCm: parseFloat(newNeck) || null,
+      weightKg: weightVal,
+      bodyFatPct: fatVal,
+      muscleMassPct: muscleVal,
+      chestCm: chestVal,
+      waistCm: waistVal,
+      hipsCm: hipsVal,
+      bicepsCm: bicepsVal,
+      thighCm: thighVal,
+      calvesCm: calvesVal,
+      neckCm: neckVal,
       notes: newMeasureNotes.trim() || null,
     })
 
     setShowAddMeasureModal(false)
+    setNewWeight('')
+    setNewBodyFat('')
+    setNewMuscleMass('')
+    setNewChest('')
+    setNewWaist('')
+    setNewHips('')
+    setNewBiceps('')
+    setNewThigh('')
+    setNewCalves('')
+    setNewNeck('')
     setNewMeasureNotes('')
     Alert.alert('Éxito', 'Medida corporal registrada correctamente.')
   }
@@ -813,7 +887,13 @@ export default function ProfileScreen() {
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 48 }]} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: insets.bottom + (hasFloatingBar ? 104 : 40) },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
         {/* ── Profile Hero Section (Centered Avatar + Name + Capsule Pill) ── */}
         <View style={styles.profileHeroSectionCentered}>
           {/* Centered Avatar */}
@@ -859,14 +939,15 @@ export default function ProfileScreen() {
             style={[
               styles.navPill,
               {
-                backgroundColor: isDark ? '#27272A' : '#E2E8F0',
-                borderColor: isDark ? '#52525B' : '#CBD5E1',
+                backgroundColor: '#27272A',
+                borderColor: '#52525B',
               },
               styles.navPillActive,
             ]}
             activeOpacity={0.85}
           >
-            <Text style={[styles.navPillText, { color: colors.text }, styles.navPillTextActive]}>
+            <Activity size={13} color="#FAFAFA" />
+            <Text style={[styles.navPillText, { color: '#FAFAFA' }, styles.navPillTextActive]} numberOfLines={1} adjustsFontSizeToFit>
               Estadísticas
             </Text>
           </TouchableOpacity>
@@ -876,14 +957,15 @@ export default function ProfileScreen() {
             style={[
               styles.navPill,
               {
-                backgroundColor: isDark ? '#18181B' : '#F1F5F9',
-                borderColor: isDark ? '#27272A' : '#E2E8F0',
+                backgroundColor: '#18181B',
+                borderColor: '#27272A',
               },
             ]}
             onPress={() => setShowExerciseSelectorModal(true)}
             activeOpacity={0.7}
           >
-            <Text style={[styles.navPillText, { color: isDark ? '#A1A1AA' : '#64748B' }]}>
+            <Dumbbell size={13} color="#A1A1AA" />
+            <Text style={[styles.navPillText, { color: '#A1A1AA' }]} numberOfLines={1} adjustsFontSizeToFit>
               Ejercicios
             </Text>
           </TouchableOpacity>
@@ -893,14 +975,15 @@ export default function ProfileScreen() {
             style={[
               styles.navPill,
               {
-                backgroundColor: isDark ? '#18181B' : '#F1F5F9',
-                borderColor: isDark ? '#27272A' : '#E2E8F0',
+                backgroundColor: '#18181B',
+                borderColor: '#27272A',
               },
             ]}
             onPress={() => setShowCalendarModal(true)}
             activeOpacity={0.7}
           >
-            <Text style={[styles.navPillText, { color: isDark ? '#A1A1AA' : '#64748B' }]}>
+            <CalendarIcon size={13} color="#A1A1AA" />
+            <Text style={[styles.navPillText, { color: '#A1A1AA' }]} numberOfLines={1} adjustsFontSizeToFit>
               Calendario
             </Text>
           </TouchableOpacity>
@@ -910,14 +993,15 @@ export default function ProfileScreen() {
             style={[
               styles.navPill,
               {
-                backgroundColor: isDark ? '#18181B' : '#F1F5F9',
-                borderColor: isDark ? '#27272A' : '#E2E8F0',
+                backgroundColor: '#18181B',
+                borderColor: '#27272A',
               },
             ]}
             onPress={() => setShowMeasuresModal(true)}
             activeOpacity={0.7}
           >
-            <Text style={[styles.navPillText, { color: isDark ? '#A1A1AA' : '#64748B' }]}>
+            <Ruler size={13} color="#A1A1AA" />
+            <Text style={[styles.navPillText, { color: '#A1A1AA' }]} numberOfLines={1} adjustsFontSizeToFit>
               Medidas
             </Text>
           </TouchableOpacity>
@@ -1126,7 +1210,7 @@ export default function ProfileScreen() {
           </View>
       </ScrollView>
 
-      {/* ── POPUP MODAL: CALENDARIO (Matching Image Reference) ── */}
+      {/* ── POPUP MODAL: CALENDARIO ── */}
       <Modal
         visible={showCalendarModal}
         animationType="slide"
@@ -1140,12 +1224,22 @@ export default function ProfileScreen() {
               style={styles.calendarModalIconBtn}
               activeOpacity={0.7}
             >
-              <ArrowLeft size={22} color="#FFFFFF" />
+              <ArrowLeft size={22} color="#FAFAFA" />
             </TouchableOpacity>
 
-            <TouchableOpacity style={styles.calendarMonthDropdownBtn} activeOpacity={0.7}>
-              <Text style={styles.calendarMonthDropdownText}>Month</Text>
-              <ChevronDown size={16} color="#FFFFFF" />
+            <TouchableOpacity
+              style={styles.calendarMonthDropdownBtn}
+              onPress={() => setShowCalendarMonthPicker((prev) => !prev)}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.calendarMonthDropdownText}>
+                {selectedCalendarMonthKey === 'recent'
+                  ? 'Últimos 3 meses'
+                  : selectedCalendarMonthKey === 'year'
+                  ? 'Últimos 12 meses'
+                  : allCalendarMonths.find((m) => m.key === selectedCalendarMonthKey)?.shortName || 'Mes'}
+              </Text>
+              <ChevronDown size={16} color="#FAFAFA" />
             </TouchableOpacity>
 
             <View style={styles.calendarModalTopRightActions}>
@@ -1154,17 +1248,90 @@ export default function ProfileScreen() {
                 onPress={handleShareCalendarSummary}
                 activeOpacity={0.7}
               >
-                <Share2 size={20} color="#FFFFFF" />
+                <Share2 size={20} color="#FAFAFA" />
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.calendarModalIconBtn}
                 onPress={() => setShowCalendarFilterModal(true)}
                 activeOpacity={0.7}
               >
-                <SlidersHorizontal size={20} color="#FFFFFF" />
+                <SlidersHorizontal size={20} color="#FAFAFA" />
               </TouchableOpacity>
             </View>
           </View>
+
+          {/* Expandable Month / Range Selector */}
+          {showCalendarMonthPicker && (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={{ flexGrow: 0, borderBottomWidth: 1, borderBottomColor: '#27272A' }}
+              contentContainerStyle={{ paddingHorizontal: 14, paddingVertical: 10, gap: 8 }}
+            >
+              <TouchableOpacity
+                style={[
+                  styles.calendarFilterChip,
+                  selectedCalendarMonthKey === 'recent' && styles.calendarFilterChipActive,
+                ]}
+                onPress={() => {
+                  setSelectedCalendarMonthKey('recent')
+                  setShowCalendarMonthPicker(false)
+                }}
+              >
+                <Text
+                  style={[
+                    styles.calendarFilterChipText,
+                    selectedCalendarMonthKey === 'recent' && styles.calendarFilterChipTextActive,
+                  ]}
+                >
+                  Últimos 3m
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.calendarFilterChip,
+                  selectedCalendarMonthKey === 'year' && styles.calendarFilterChipActive,
+                ]}
+                onPress={() => {
+                  setSelectedCalendarMonthKey('year')
+                  setShowCalendarMonthPicker(false)
+                }}
+              >
+                <Text
+                  style={[
+                    styles.calendarFilterChipText,
+                    selectedCalendarMonthKey === 'year' && styles.calendarFilterChipTextActive,
+                  ]}
+                >
+                  12 meses
+                </Text>
+              </TouchableOpacity>
+
+              {allCalendarMonths.map((m) => (
+                <TouchableOpacity
+                  key={m.key}
+                  style={[
+                    styles.calendarFilterChip,
+                    selectedCalendarMonthKey === m.key && styles.calendarFilterChipActive,
+                  ]}
+                  onPress={() => {
+                    setSelectedCalendarMonthKey(m.key)
+                    setShowCalendarMonthPicker(false)
+                  }}
+                >
+                  <Text
+                    style={[
+                      styles.calendarFilterChipText,
+                      selectedCalendarMonthKey === m.key && styles.calendarFilterChipTextActive,
+                    ]}
+                  >
+                    {m.shortName}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          )}
 
           {/* Stats Bar: Racha & Días de descanso */}
           <View style={styles.calendarBannerRow}>
@@ -1179,7 +1346,7 @@ export default function ProfileScreen() {
             <View style={styles.calendarBannerBox}>
               <Moon size={15} color="#38BDF8" />
               <Text style={styles.calendarBannerText}>
-                0 días de descanso
+                {restDaysCountInView} {restDaysCountInView === 1 ? 'día' : 'días'} de descanso
               </Text>
             </View>
           </View>
@@ -1515,21 +1682,24 @@ export default function ProfileScreen() {
         animationType="slide"
         onRequestClose={() => setShowEditWorkoutModal(false)}
       >
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalSheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalOverlay}
+        >
+          <View style={[styles.modalSheet, { backgroundColor: '#121215', borderColor: '#27272A', paddingBottom: Math.max(insets.bottom, 20) }]}>
             <View style={styles.modalHandle} />
             <View style={styles.settingsHeaderRow}>
-              <Text style={[styles.settingsTitle, { color: colors.text }]}>Editar Entrenamiento</Text>
+              <Text style={styles.settingsTitle}>Editar Entrenamiento</Text>
               <TouchableOpacity onPress={() => setShowEditWorkoutModal(false)}>
                 <X size={20} color="rgba(255,255,255,0.5)" />
               </TouchableOpacity>
             </View>
 
-            <ScrollView showsVerticalScrollIndicator={false}>
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               <View style={styles.inputGroup}>
                 <Text style={styles.inputLabel}>NOMBRE DE RUTINA / SESIÓN</Text>
                 <TextInput
-                  style={[styles.regularInput, { backgroundColor: colors.cardSubtle, color: colors.text }]}
+                  style={styles.regularInput}
                   value={editRoutineName}
                   onChangeText={setEditRoutineName}
                 />
@@ -1539,7 +1709,7 @@ export default function ProfileScreen() {
                 <View style={[styles.inputGroup, { flex: 1 }]}>
                   <Text style={styles.inputLabel}>DURACIÓN (MIN)</Text>
                   <TextInput
-                    style={[styles.regularInput, { backgroundColor: colors.cardSubtle, color: colors.text }]}
+                    style={styles.regularInput}
                     value={editDuration}
                     onChangeText={setEditDuration}
                     keyboardType="number-pad"
@@ -1549,7 +1719,7 @@ export default function ProfileScreen() {
                 <View style={[styles.inputGroup, { flex: 1 }]}>
                   <Text style={styles.inputLabel}>VOLUMEN (KG)</Text>
                   <TextInput
-                    style={[styles.regularInput, { backgroundColor: colors.cardSubtle, color: colors.text }]}
+                    style={styles.regularInput}
                     value={editVolume}
                     onChangeText={setEditVolume}
                     keyboardType="decimal-pad"
@@ -1560,7 +1730,7 @@ export default function ProfileScreen() {
               <View style={styles.inputGroup}>
                 <Text style={styles.inputLabel}>FECHA (YYYY-MM-DD)</Text>
                 <TextInput
-                  style={[styles.regularInput, { backgroundColor: colors.cardSubtle, color: colors.text }]}
+                  style={styles.regularInput}
                   value={editDate}
                   onChangeText={setEditDate}
                 />
@@ -1569,7 +1739,7 @@ export default function ProfileScreen() {
               <View style={styles.inputGroup}>
                 <Text style={styles.inputLabel}>NOTAS / COMENTARIOS</Text>
                 <TextInput
-                  style={[styles.regularInput, { backgroundColor: colors.cardSubtle, color: colors.text, minHeight: 60 }]}
+                  style={[styles.regularInput, { minHeight: 60 }]}
                   value={editNotes}
                   onChangeText={setEditNotes}
                   multiline
@@ -1585,34 +1755,37 @@ export default function ProfileScreen() {
               </TouchableOpacity>
             </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* ── POPUP MODAL: MEDIDAS CORPORALES ── */}
       <Modal
         visible={showMeasuresModal}
         animationType="slide"
-        onRequestClose={() => setShowMeasuresModal(false)}
+        onRequestClose={() => {
+          if (showAddMeasureModal) setShowAddMeasureModal(false)
+          else setShowMeasuresModal(false)
+        }}
       >
-        <View style={[styles.measuresModalContainer, { backgroundColor: colors.background }]}>
+        <View style={styles.measuresModalContainer}>
           {/* Top Bar Header */}
-          <View style={[styles.measuresModalTopBar, { backgroundColor: colors.background, borderBottomColor: isDark ? '#27272A' : colors.border, paddingTop: insets.top + 8 }]}>
+          <View style={[styles.measuresModalTopBar, { paddingTop: insets.top + 8 }]}>
             <TouchableOpacity
               onPress={() => setShowMeasuresModal(false)}
               style={styles.measuresModalIconBtn}
               activeOpacity={0.7}
             >
-              <ArrowLeft size={22} color={colors.text} />
+              <ArrowLeft size={22} color="#FAFAFA" />
             </TouchableOpacity>
 
-            <Text style={[styles.measuresModalTitle, { color: colors.text }]}>Medidas Corporales</Text>
+            <Text style={styles.measuresModalTitle} numberOfLines={1}>Medidas Corporales</Text>
 
             <TouchableOpacity
               style={styles.measuresModalAddBtn}
               onPress={() => setShowAddMeasureModal(true)}
               activeOpacity={0.8}
             >
-              <Plus size={15} color="#FFFFFF" strokeWidth={2.5} />
+              <Plus size={15} color="#09090B" strokeWidth={2.5} />
               <Text style={styles.measuresModalAddBtnText}>AÑADIR</Text>
             </TouchableOpacity>
           </View>
@@ -1620,59 +1793,73 @@ export default function ProfileScreen() {
           <ScrollView contentContainerStyle={styles.measuresModalContent} showsVerticalScrollIndicator={false}>
             {/* Latest Measurement Big Summary Card */}
             {latestMeasurement ? (
-              <View style={[styles.card, { backgroundColor: isDark ? '#121215' : colors.card, borderColor: isDark ? '#27272A' : colors.border }]}>
+              <View style={styles.card}>
                 <View style={styles.cardHeaderRow}>
                   <Text style={styles.cardTitle}>ÚLTIMO REGISTRO ({latestMeasurement.date})</Text>
                 </View>
 
                 <View style={styles.measuresGrid}>
-                  <View style={[styles.measureGridItem, { backgroundColor: isDark ? '#18181B' : colors.cardSubtle }]}>
+                  <View style={styles.measureGridItem}>
                     <Text style={styles.measureItemLabel}>PESO</Text>
-                    <Text style={[styles.measureItemVal, { color: colors.text }]}>
+                    <Text style={styles.measureItemVal}>
                       {latestMeasurement.weightKg || '--'} <Text style={styles.measureItemUnit}>kg</Text>
                     </Text>
                   </View>
 
-                  <View style={[styles.measureGridItem, { backgroundColor: isDark ? '#18181B' : colors.cardSubtle }]}>
+                  <View style={styles.measureGridItem}>
                     <Text style={styles.measureItemLabel}>PECHO</Text>
-                    <Text style={[styles.measureItemVal, { color: colors.text }]}>
+                    <Text style={styles.measureItemVal}>
                       {latestMeasurement.chestCm || '--'} <Text style={styles.measureItemUnit}>cm</Text>
                     </Text>
                   </View>
 
-                  <View style={[styles.measureGridItem, { backgroundColor: isDark ? '#18181B' : colors.cardSubtle }]}>
+                  <View style={styles.measureGridItem}>
                     <Text style={styles.measureItemLabel}>CINTURA</Text>
-                    <Text style={[styles.measureItemVal, { color: colors.text }]}>
+                    <Text style={styles.measureItemVal}>
                       {latestMeasurement.waistCm || '--'} <Text style={styles.measureItemUnit}>cm</Text>
                     </Text>
                   </View>
 
-                  <View style={[styles.measureGridItem, { backgroundColor: isDark ? '#18181B' : colors.cardSubtle }]}>
+                  <View style={styles.measureGridItem}>
                     <Text style={styles.measureItemLabel}>CADERA</Text>
-                    <Text style={[styles.measureItemVal, { color: colors.text }]}>
+                    <Text style={styles.measureItemVal}>
                       {latestMeasurement.hipsCm || '--'} <Text style={styles.measureItemUnit}>cm</Text>
                     </Text>
                   </View>
 
-                  <View style={[styles.measureGridItem, { backgroundColor: isDark ? '#18181B' : colors.cardSubtle }]}>
+                  <View style={styles.measureGridItem}>
                     <Text style={styles.measureItemLabel}>BÍCEPS</Text>
-                    <Text style={[styles.measureItemVal, { color: colors.text }]}>
+                    <Text style={styles.measureItemVal}>
                       {latestMeasurement.bicepsCm || '--'} <Text style={styles.measureItemUnit}>cm</Text>
                     </Text>
                   </View>
 
-                  <View style={[styles.measureGridItem, { backgroundColor: isDark ? '#18181B' : colors.cardSubtle }]}>
+                  <View style={styles.measureGridItem}>
                     <Text style={styles.measureItemLabel}>MUSLO</Text>
-                    <Text style={[styles.measureItemVal, { color: colors.text }]}>
+                    <Text style={styles.measureItemVal}>
                       {latestMeasurement.thighCm || '--'} <Text style={styles.measureItemUnit}>cm</Text>
+                    </Text>
+                  </View>
+
+                  <View style={styles.measureGridItem}>
+                    <Text style={styles.measureItemLabel}>% GRASA</Text>
+                    <Text style={styles.measureItemVal}>
+                      {latestMeasurement.bodyFatPct || '--'} <Text style={styles.measureItemUnit}>%</Text>
+                    </Text>
+                  </View>
+
+                  <View style={styles.measureGridItem}>
+                    <Text style={styles.measureItemLabel}>% MÚSCULO</Text>
+                    <Text style={styles.measureItemVal}>
+                      {latestMeasurement.muscleMassPct || '--'} <Text style={styles.measureItemUnit}>%</Text>
                     </Text>
                   </View>
                 </View>
               </View>
             ) : (
-              <View style={[styles.emptyWorkoutCard, { backgroundColor: isDark ? '#121215' : colors.card, borderColor: isDark ? '#27272A' : colors.border }]}>
+              <View style={styles.emptyWorkoutCard}>
                 <Ruler size={32} color="#38BDF8" />
-                <Text style={[styles.emptyWorkoutTitle, { color: colors.text }]}>Sin medidas registradas</Text>
+                <Text style={styles.emptyWorkoutTitle}>Sin medidas registradas</Text>
                 <Text style={styles.emptyWorkoutSub}>
                   Registra tu peso, cintura, pecho y otras medidas para monitorizar tu evolución corporal.
                 </Text>
@@ -1681,7 +1868,7 @@ export default function ProfileScreen() {
                   onPress={() => setShowAddMeasureModal(true)}
                   activeOpacity={0.85}
                 >
-                  <Plus size={15} color="#FFFFFF" strokeWidth={2.5} />
+                  <Plus size={15} color="#09090B" strokeWidth={2.5} />
                   <Text style={styles.startFirstWorkoutBtnText}>REGISTRAR PRIMERA MEDIDA</Text>
                 </TouchableOpacity>
               </View>
@@ -1690,13 +1877,13 @@ export default function ProfileScreen() {
             {/* Measurement History List */}
             {measurements.length > 0 && (
               <View style={styles.measurementHistoryList}>
-                <Text style={[styles.historySubTitle, { color: colors.textSecondary }]}>Historial de Registros</Text>
+                <Text style={styles.historySubTitle}>Historial de Registros</Text>
                 {measurements.map((m) => (
-                  <View key={m.id} style={[styles.measurementHistoryRow, { backgroundColor: isDark ? '#121215' : colors.card, borderColor: isDark ? '#27272A' : colors.border }]}>
+                  <View key={m.id} style={styles.measurementHistoryRow}>
                     <View style={{ flex: 1 }}>
-                      <Text style={[styles.measureHistDate, { color: colors.text }]}>{m.date}</Text>
+                      <Text style={styles.measureHistDate}>{m.date}</Text>
                       <Text style={styles.measureHistSummary}>
-                        Peso: {m.weightKg || '--'} kg · Pecho: {m.chestCm || '--'} cm · Cintura: {m.waistCm || '--'} cm
+                        Peso: {m.weightKg || '--'} kg · Grasa: {m.bodyFatPct || '--'}% · Cintura: {m.waistCm || '--'} cm
                       </Text>
                       {m.notes && <Text style={styles.measureHistNotes}>{m.notes}</Text>}
                     </View>
@@ -1712,108 +1899,179 @@ export default function ProfileScreen() {
               </View>
             )}
           </ScrollView>
-        </View>
-      </Modal>
 
-      {/* ── Add Measurement Modal ── */}
-      <Modal
-        visible={showAddMeasureModal}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setShowAddMeasureModal(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalSheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <View style={styles.modalHandle} />
-            <View style={styles.settingsHeaderRow}>
-              <Text style={[styles.settingsTitle, { color: colors.text }]}>Nueva Medida Corporal</Text>
-              <TouchableOpacity onPress={() => setShowAddMeasureModal(false)}>
-                <X size={20} color="rgba(255,255,255,0.5)" />
-              </TouchableOpacity>
-            </View>
+          {/* Inline Overlay Sheet for Adding Measurement (prevents nested RN Modal deadlock on iOS) */}
+          {showAddMeasureModal && (
+            <KeyboardAvoidingView
+              behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+              style={[StyleSheet.absoluteFillObject, styles.modalOverlay, { zIndex: 20 }]}
+            >
+              <View style={[styles.modalSheet, { backgroundColor: '#121215', borderColor: '#27272A', paddingBottom: Math.max(insets.bottom, 20) }]}>
+                <View style={styles.modalHandle} />
+                <View style={styles.settingsHeaderRow}>
+                  <Text style={styles.settingsTitle}>Nueva Medida Corporal</Text>
+                  <TouchableOpacity onPress={() => setShowAddMeasureModal(false)} style={styles.modalCloseIconBtn}>
+                    <X size={20} color="#A1A1AA" />
+                  </TouchableOpacity>
+                </View>
 
-            <ScrollView showsVerticalScrollIndicator={false}>
-              <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>FECHA (YYYY-MM-DD)</Text>
-                <TextInput
-                  style={[styles.regularInput, { backgroundColor: colors.cardSubtle, color: colors.text }]}
-                  value={newMeasureDate}
-                  onChangeText={setNewMeasureDate}
-                />
+                <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+                  <View style={styles.inputGroup}>
+                    <Text style={styles.inputLabel}>FECHA (YYYY-MM-DD)</Text>
+                    <TextInput
+                      style={styles.regularInput}
+                      value={newMeasureDate}
+                      onChangeText={setNewMeasureDate}
+                    />
+                  </View>
+
+                  <View style={styles.formRow}>
+                    <View style={[styles.inputGroup, { flex: 1 }]}>
+                      <Text style={styles.inputLabel}>PESO (KG)</Text>
+                      <TextInput
+                        style={styles.regularInput}
+                        value={newWeight}
+                        onChangeText={setNewWeight}
+                        placeholder="ej: 75.5"
+                        placeholderTextColor="#52525B"
+                        keyboardType="decimal-pad"
+                      />
+                    </View>
+                    <View style={[styles.inputGroup, { flex: 1 }]}>
+                      <Text style={styles.inputLabel}>% GRASA</Text>
+                      <TextInput
+                        style={styles.regularInput}
+                        value={newBodyFat}
+                        onChangeText={setNewBodyFat}
+                        placeholder="ej: 14.5"
+                        placeholderTextColor="#52525B"
+                        keyboardType="decimal-pad"
+                      />
+                    </View>
+                  </View>
+
+                  <View style={styles.formRow}>
+                    <View style={[styles.inputGroup, { flex: 1 }]}>
+                      <Text style={styles.inputLabel}>% MÚSCULO</Text>
+                      <TextInput
+                        style={styles.regularInput}
+                        value={newMuscleMass}
+                        onChangeText={setNewMuscleMass}
+                        placeholder="ej: 42.0"
+                        placeholderTextColor="#52525B"
+                        keyboardType="decimal-pad"
+                      />
+                    </View>
+                    <View style={[styles.inputGroup, { flex: 1 }]}>
+                      <Text style={styles.inputLabel}>PECHO (CM)</Text>
+                      <TextInput
+                        style={styles.regularInput}
+                        value={newChest}
+                        onChangeText={setNewChest}
+                        placeholder="ej: 102"
+                        placeholderTextColor="#52525B"
+                        keyboardType="decimal-pad"
+                      />
+                    </View>
+                  </View>
+
+                  <View style={styles.formRow}>
+                    <View style={[styles.inputGroup, { flex: 1 }]}>
+                      <Text style={styles.inputLabel}>CINTURA (CM)</Text>
+                      <TextInput
+                        style={styles.regularInput}
+                        value={newWaist}
+                        onChangeText={setNewWaist}
+                        placeholder="ej: 82"
+                        placeholderTextColor="#52525B"
+                        keyboardType="decimal-pad"
+                      />
+                    </View>
+                    <View style={[styles.inputGroup, { flex: 1 }]}>
+                      <Text style={styles.inputLabel}>CADERA (CM)</Text>
+                      <TextInput
+                        style={styles.regularInput}
+                        value={newHips}
+                        onChangeText={setNewHips}
+                        placeholder="ej: 98"
+                        placeholderTextColor="#52525B"
+                        keyboardType="decimal-pad"
+                      />
+                    </View>
+                  </View>
+
+                  <View style={styles.formRow}>
+                    <View style={[styles.inputGroup, { flex: 1 }]}>
+                      <Text style={styles.inputLabel}>BÍCEPS (CM)</Text>
+                      <TextInput
+                        style={styles.regularInput}
+                        value={newBiceps}
+                        onChangeText={setNewBiceps}
+                        placeholder="ej: 38"
+                        placeholderTextColor="#52525B"
+                        keyboardType="decimal-pad"
+                      />
+                    </View>
+                    <View style={[styles.inputGroup, { flex: 1 }]}>
+                      <Text style={styles.inputLabel}>MUSLO (CM)</Text>
+                      <TextInput
+                        style={styles.regularInput}
+                        value={newThigh}
+                        onChangeText={setNewThigh}
+                        placeholder="ej: 58"
+                        placeholderTextColor="#52525B"
+                        keyboardType="decimal-pad"
+                      />
+                    </View>
+                  </View>
+
+                  <View style={styles.formRow}>
+                    <View style={[styles.inputGroup, { flex: 1 }]}>
+                      <Text style={styles.inputLabel}>GEMELOS (CM)</Text>
+                      <TextInput
+                        style={styles.regularInput}
+                        value={newCalves}
+                        onChangeText={setNewCalves}
+                        placeholder="ej: 37"
+                        placeholderTextColor="#52525B"
+                        keyboardType="decimal-pad"
+                      />
+                    </View>
+                    <View style={[styles.inputGroup, { flex: 1 }]}>
+                      <Text style={styles.inputLabel}>CUELLO (CM)</Text>
+                      <TextInput
+                        style={styles.regularInput}
+                        value={newNeck}
+                        onChangeText={setNewNeck}
+                        placeholder="ej: 39"
+                        placeholderTextColor="#52525B"
+                        keyboardType="decimal-pad"
+                      />
+                    </View>
+                  </View>
+
+                  <View style={styles.inputGroup}>
+                    <Text style={styles.inputLabel}>NOTAS (OPCIONAL)</Text>
+                    <TextInput
+                      style={styles.regularInput}
+                      value={newMeasureNotes}
+                      onChangeText={setNewMeasureNotes}
+                      placeholder="Ej: En ayunas, post-entreno..."
+                      placeholderTextColor="#52525B"
+                    />
+                  </View>
+
+                  <TouchableOpacity
+                    style={styles.saveProfileBtn}
+                    onPress={handleSaveMeasurement}
+                    activeOpacity={0.85}
+                  >
+                    <Text style={styles.saveProfileBtnText}>REGISTRAR MEDIDA</Text>
+                  </TouchableOpacity>
+                </ScrollView>
               </View>
-
-              <View style={styles.formRow}>
-                <View style={[styles.inputGroup, { flex: 1 }]}>
-                  <Text style={styles.inputLabel}>PESO (KG)</Text>
-                  <TextInput
-                    style={[styles.regularInput, { backgroundColor: colors.cardSubtle, color: colors.text }]}
-                    value={newWeight}
-                    onChangeText={setNewWeight}
-                    keyboardType="decimal-pad"
-                  />
-                </View>
-                <View style={[styles.inputGroup, { flex: 1 }]}>
-                  <Text style={styles.inputLabel}>PECHO (CM)</Text>
-                  <TextInput
-                    style={[styles.regularInput, { backgroundColor: colors.cardSubtle, color: colors.text }]}
-                    value={newChest}
-                    onChangeText={setNewChest}
-                    keyboardType="decimal-pad"
-                  />
-                </View>
-              </View>
-
-              <View style={styles.formRow}>
-                <View style={[styles.inputGroup, { flex: 1 }]}>
-                  <Text style={styles.inputLabel}>CINTURA (CM)</Text>
-                  <TextInput
-                    style={[styles.regularInput, { backgroundColor: colors.cardSubtle, color: colors.text }]}
-                    value={newWaist}
-                    onChangeText={setNewWaist}
-                    keyboardType="decimal-pad"
-                  />
-                </View>
-                <View style={[styles.inputGroup, { flex: 1 }]}>
-                  <Text style={styles.inputLabel}>CADERA (CM)</Text>
-                  <TextInput
-                    style={[styles.regularInput, { backgroundColor: colors.cardSubtle, color: colors.text }]}
-                    value={newHips}
-                    onChangeText={setNewHips}
-                    keyboardType="decimal-pad"
-                  />
-                </View>
-              </View>
-
-              <View style={styles.formRow}>
-                <View style={[styles.inputGroup, { flex: 1 }]}>
-                  <Text style={styles.inputLabel}>BÍCEPS (CM)</Text>
-                  <TextInput
-                    style={[styles.regularInput, { backgroundColor: colors.cardSubtle, color: colors.text }]}
-                    value={newBiceps}
-                    onChangeText={setNewBiceps}
-                    keyboardType="decimal-pad"
-                  />
-                </View>
-                <View style={[styles.inputGroup, { flex: 1 }]}>
-                  <Text style={styles.inputLabel}>MUSLO (CM)</Text>
-                  <TextInput
-                    style={[styles.regularInput, { backgroundColor: colors.cardSubtle, color: colors.text }]}
-                    value={newThigh}
-                    onChangeText={setNewThigh}
-                    keyboardType="decimal-pad"
-                  />
-                </View>
-              </View>
-
-              <TouchableOpacity
-                style={styles.saveProfileBtn}
-                onPress={handleSaveMeasurement}
-                activeOpacity={0.85}
-              >
-                <Text style={styles.saveProfileBtnText}>REGISTRAR MEDIDA</Text>
-              </TouchableOpacity>
-            </ScrollView>
-          </View>
+            </KeyboardAvoidingView>
+          )}
         </View>
       </Modal>
 
@@ -1824,8 +2082,11 @@ export default function ProfileScreen() {
         animationType="slide"
         onRequestClose={() => setShowSettingsModal(false)}
       >
-        <View style={styles.modalOverlay}>
-          <View style={styles.settingsModalSheet}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalOverlay}
+        >
+          <View style={[styles.settingsModalSheet, { paddingBottom: Math.max(insets.bottom, 20) }]}>
             <View style={styles.modalHandle} />
             
             <View style={styles.settingsHeaderRow}>
@@ -1840,13 +2101,18 @@ export default function ProfileScreen() {
             </View>
 
             {/* Settings Navigation Segmented Bar */}
-            <View style={styles.settingsSegmentedBar}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={{ flexGrow: 0, marginBottom: 16 }}
+              contentContainerStyle={styles.settingsSegmentedBar}
+            >
               <TouchableOpacity
                 style={[styles.settingsSegmentedBtn, activeSettingsSection === 'profile' && styles.settingsSegmentedBtnActive]}
                 onPress={() => setActiveSettingsSection('profile')}
                 activeOpacity={0.8}
               >
-                <Text style={[styles.settingsSegmentedBtnText, activeSettingsSection === 'profile' && styles.settingsSegmentedBtnTextActive]}>
+                <Text style={[styles.settingsSegmentedBtnText, activeSettingsSection === 'profile' && styles.settingsSegmentedBtnTextActive]} numberOfLines={1}>
                   Perfil
                 </Text>
               </TouchableOpacity>
@@ -1856,7 +2122,7 @@ export default function ProfileScreen() {
                 onPress={() => setActiveSettingsSection('account')}
                 activeOpacity={0.8}
               >
-                <Text style={[styles.settingsSegmentedBtnText, activeSettingsSection === 'account' && styles.settingsSegmentedBtnTextActive]}>
+                <Text style={[styles.settingsSegmentedBtnText, activeSettingsSection === 'account' && styles.settingsSegmentedBtnTextActive]} numberOfLines={1}>
                   Cuenta
                 </Text>
               </TouchableOpacity>
@@ -1866,7 +2132,7 @@ export default function ProfileScreen() {
                 onPress={() => setActiveSettingsSection('notifications')}
                 activeOpacity={0.8}
               >
-                <Text style={[styles.settingsSegmentedBtnText, activeSettingsSection === 'notifications' && styles.settingsSegmentedBtnTextActive]}>
+                <Text style={[styles.settingsSegmentedBtnText, activeSettingsSection === 'notifications' && styles.settingsSegmentedBtnTextActive]} numberOfLines={1}>
                   Notificaciones
                 </Text>
               </TouchableOpacity>
@@ -1876,13 +2142,13 @@ export default function ProfileScreen() {
                 onPress={() => setActiveSettingsSection('preferences')}
                 activeOpacity={0.8}
               >
-                <Text style={[styles.settingsSegmentedBtnText, activeSettingsSection === 'preferences' && styles.settingsSegmentedBtnTextActive]}>
+                <Text style={[styles.settingsSegmentedBtnText, activeSettingsSection === 'preferences' && styles.settingsSegmentedBtnTextActive]} numberOfLines={1}>
                   Preferencias
                 </Text>
               </TouchableOpacity>
-            </View>
+            </ScrollView>
 
-            <ScrollView showsVerticalScrollIndicator={false} style={styles.settingsScrollView} contentContainerStyle={{ paddingBottom: 24 }}>
+            <ScrollView showsVerticalScrollIndicator={false} style={styles.settingsScrollView} contentContainerStyle={{ paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
               {/* SECTION 1: PERFIL */}
               {activeSettingsSection === 'profile' && (
                 <View style={styles.settingsCardSection}>
@@ -2242,28 +2508,15 @@ export default function ProfileScreen() {
                 <View style={styles.settingsCardSection}>
                   <Text style={styles.settingsSectionTitle}>APARIENCIA & SISTEMA</Text>
 
-                  {/* Theme Selector */}
+                  {/* 100% Dark OLED Status Row */}
                   <View style={styles.preferenceRow}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                      {isDark ? <Moon size={18} color="#FAFAFA" /> : <Sun size={18} color="#FAFAFA" />}
-                      <Text style={styles.preferenceLabel}>Tema de la Aplicación</Text>
+                      <Moon size={18} color="#A78BFA" />
+                      <Text style={styles.preferenceLabel}>Apariencia</Text>
                     </View>
 
-                    <View style={styles.themeToggleRow}>
-                      <TouchableOpacity
-                        style={[styles.themePillBtn, isDark && styles.themePillBtnActive]}
-                        onPress={() => setMode('dark')}
-                        activeOpacity={0.8}
-                      >
-                        <Text style={[styles.themePillText, isDark && styles.themePillTextActive]}>Oscuro</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={[styles.themePillBtn, !isDark && styles.themePillBtnActive]}
-                        onPress={() => setMode('light')}
-                        activeOpacity={0.8}
-                      >
-                        <Text style={[styles.themePillText, !isDark && styles.themePillTextActive]}>Claro</Text>
-                      </TouchableOpacity>
+                    <View style={[styles.themePillBtn, styles.themePillBtnActive, { paddingHorizontal: 12 }]}>
+                      <Text style={[styles.themePillText, styles.themePillTextActive]}>Dark OLED</Text>
                     </View>
                   </View>
 
@@ -2343,7 +2596,7 @@ export default function ProfileScreen() {
               )}
             </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* ── Import JSON Modal ── */}
@@ -2353,8 +2606,11 @@ export default function ProfileScreen() {
         animationType="slide"
         onRequestClose={() => setShowImportModal(false)}
       >
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalSheet, { backgroundColor: '#09090B', borderColor: '#27272A' }]}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalOverlay}
+        >
+          <View style={[styles.modalSheet, { backgroundColor: '#09090B', borderColor: '#27272A', paddingBottom: Math.max(insets.bottom, 20) }]}>
             <View style={styles.modalHandle} />
             <View style={styles.settingsHeaderRow}>
               <Text style={styles.settingsTitle}>Importar Datos (JSON)</Text>
@@ -2384,7 +2640,7 @@ export default function ProfileScreen() {
               <Text style={styles.saveProfileBtnText}>IMPORTAR DATOS</Text>
             </TouchableOpacity>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* ── Language Selector Modal ── */}
@@ -2681,21 +2937,25 @@ const styles = StyleSheet.create({
   navPillsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
     marginVertical: 4,
   },
   navPill: {
     flex: 1,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 4,
     paddingVertical: 9,
+    paddingHorizontal: 6,
     borderRadius: 999,
     borderWidth: 1,
   },
   navPillActive: {},
   navPillText: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '600',
+    flexShrink: 1,
   },
   navPillTextActive: {
     fontWeight: '800',
@@ -2866,14 +3126,14 @@ const styles = StyleSheet.create({
   addMeasureBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#0284C7',
+    backgroundColor: '#FAFAFA',
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 12,
     gap: 4,
   },
   addMeasureBtnText: {
-    color: '#FFFFFF',
+    color: '#09090B',
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 0.5,
@@ -2890,19 +3150,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   measureItemLabel: {
-    color: 'rgba(255,255,255,0.3)',
-    fontSize: 8,
+    color: '#A1A1AA',
+    fontSize: 10.5,
     fontWeight: '800',
-    letterSpacing: 1,
+    letterSpacing: 0.6,
   },
   measureItemVal: {
+    color: '#FAFAFA',
     fontSize: 16,
     fontWeight: '900',
     marginTop: 4,
   },
   measureItemUnit: {
     fontSize: 10,
-    color: 'rgba(255,255,255,0.35)',
+    color: '#A1A1AA',
   },
   measurementHistoryList: {
     gap: 8,
@@ -3323,11 +3584,13 @@ const styles = StyleSheet.create({
     padding: 4,
     borderWidth: 1,
     borderColor: '#27272A',
-    marginBottom: 16,
+    gap: 4,
+    minWidth: '100%',
   },
   settingsSegmentedBtn: {
-    flex: 1,
+    flexGrow: 1,
     paddingVertical: 8,
+    paddingHorizontal: 14,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 9999,
@@ -3337,7 +3600,7 @@ const styles = StyleSheet.create({
   },
   settingsSegmentedBtnText: {
     color: '#A1A1AA',
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '700',
   },
   settingsSegmentedBtnTextActive: {
@@ -3804,25 +4067,43 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginVertical: 4,
   },
+  calendarFilterChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 9999,
+    backgroundColor: '#18181B',
+    borderWidth: 1,
+    borderColor: '#27272A',
+  },
+  calendarFilterChipActive: {
+    backgroundColor: '#FAFAFA',
+    borderColor: '#FAFAFA',
+  },
+  calendarFilterChipText: {
+    color: '#A1A1AA',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  calendarFilterChipTextActive: {
+    color: '#09090B',
+    fontWeight: '800',
+  },
   calendarActiveDayCircle: {
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: '#2563EB',
+    backgroundColor: '#38BDF8',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#2563EB',
-    shadowOpacity: 0.4,
-    shadowRadius: 6,
   },
   calendarActiveDayNumber: {
-    color: '#FFFFFF',
+    color: '#09090B',
     fontSize: 14,
     fontWeight: '900',
     lineHeight: 16,
   },
   calendarActiveDaySub: {
-    color: 'rgba(255,255,255,0.7)',
+    color: 'rgba(9, 9, 11, 0.75)',
     fontSize: 7,
     fontWeight: '800',
     textTransform: 'capitalize',
@@ -3914,14 +4195,14 @@ const styles = StyleSheet.create({
   },
   datePickerCol: {
     flex: 1,
-    backgroundColor: '#0D0F17',
+    backgroundColor: '#18181B',
     borderRadius: 14,
     padding: 8,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.06)',
+    borderColor: '#27272A',
   },
   datePickerColLabel: {
-    color: 'rgba(255,255,255,0.4)',
+    color: '#A1A1AA',
     fontSize: 10,
     fontWeight: '800',
     textAlign: 'center',
@@ -3939,7 +4220,7 @@ const styles = StyleSheet.create({
     marginVertical: 2,
   },
   datePickerItemBtnActive: {
-    backgroundColor: '#2563EB',
+    backgroundColor: '#FAFAFA',
   },
   datePickerItemText: {
     color: 'rgba(255,255,255,0.7)',
@@ -3947,7 +4228,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   datePickerItemTextActive: {
-    color: '#FFFFFF',
+    color: '#09090B',
     fontWeight: '800',
   },
   datePickerPreviewBox: {
@@ -3973,11 +4254,11 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingVertical: 12,
     borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: '#27272A',
     alignItems: 'center',
   },
   datePickerCancelText: {
-    color: 'rgba(255,255,255,0.7)',
+    color: '#FAFAFA',
     fontSize: 14,
     fontWeight: '700',
   },
@@ -3985,11 +4266,11 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingVertical: 12,
     borderRadius: 12,
-    backgroundColor: '#2563EB',
+    backgroundColor: '#FAFAFA',
     alignItems: 'center',
   },
   datePickerConfirmText: {
-    color: '#FFFFFF',
+    color: '#09090B',
     fontSize: 14,
     fontWeight: '800',
   },

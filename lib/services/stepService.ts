@@ -151,3 +151,19 @@ export async function setDailyStepGoal(newGoal: number): Promise<number> {
   notifyStepListeners()
   return currentGoal
 }
+
+/**
+ * Calcula los pasos acumulados de la semana actual (Lunes a hoy)
+ */
+export function getWeeklyStepsTotal(): number {
+  const now = new Date()
+  const dayOfWeek = (now.getDay() + 6) % 7
+  const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - dayOfWeek)
+  let total = 0
+  for (let i = 0; i <= dayOfWeek; i++) {
+    const d = new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + i)
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    total += inMemoryStepsMap[key]?.steps || 0
+  }
+  return total
+}

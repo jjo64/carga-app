@@ -8,6 +8,7 @@ import {
   saveSleepRecord,
   subscribeToSleepUpdates,
   recordAppActiveTimestamp,
+  dismissSleepPrompt,
   EstimatedNightSleep,
 } from '../services/sleepService'
 
@@ -55,6 +56,11 @@ export function useSleep() {
     return saved
   }
 
+  const dismissEstimatedSleep = useCallback(async () => {
+    setEstimatedSleep(null)
+    await dismissSleepPrompt()
+  }, [])
+
   return {
     logs,
     loading,
@@ -62,6 +68,7 @@ export function useSleep() {
     stats7Days,
     estimatedSleep,
     logSleep,
+    dismissEstimatedSleep,
     getSleepForDate,
     refetch: refresh,
   }

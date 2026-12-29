@@ -217,7 +217,9 @@ export default function ExerciseProgressView({ exercise, visible, onClose }: Pro
               <Text style={styles.metricBigNumber}>{getMetricValue()}</Text>
               {hasRealRecords && (
                 <View style={styles.changeBadge}>
-                  <Text style={styles.changeBadgeText}>+0% ↑</Text>
+                  <Text style={styles.changeBadgeText}>
+                    {exerciseSessions.length} {exerciseSessions.length === 1 ? 'sesión' : 'sesiones'}
+                  </Text>
                 </View>
               )}
             </View>

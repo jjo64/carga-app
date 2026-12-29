@@ -262,15 +262,15 @@ const styles = StyleSheet.create({
   successBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#0d2818',
-    borderColor: theme.colors.primary,
+    backgroundColor: 'rgba(16, 185, 129, 0.12)',
+    borderColor: theme.colors.optimal,
     borderWidth: 1,
     padding: theme.spacing.md,
     borderRadius: theme.borderRadius.md,
     gap: theme.spacing.sm,
   },
   successText: {
-    color: '#a3f7bf',
+    color: '#6EE7B7',
     fontSize: 13,
     flex: 1,
   },
@@ -307,7 +307,7 @@ const styles = StyleSheet.create({
     padding: theme.spacing.xs,
   },
   submitButton: {
-    backgroundColor: theme.colors.primary,
+    backgroundColor: theme.colors.actionPrimary,
     borderRadius: theme.borderRadius.md,
     paddingVertical: 14,
     alignItems: 'center',
@@ -318,9 +318,9 @@ const styles = StyleSheet.create({
     opacity: 0.7,
   },
   submitButtonText: {
-    color: '#000',
+    color: theme.colors.actionPrimaryText,
     fontSize: 16,
-    fontWeight: 'bold',
+    fontWeight: '800',
   },
   footer: {
     flexDirection: 'row',

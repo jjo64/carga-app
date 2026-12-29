@@ -10,7 +10,9 @@ import {
   ActivityIndicator,
   Alert,
   Platform,
+  KeyboardAvoidingView,
 } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import {
   Sparkles,
   Dumbbell,
@@ -85,6 +87,7 @@ Responde ÚNICAMENTE un JSON con este esquema exacto:
 ]
 
 export default function AiRoutineGeneratorModal({ visible, onClose, onRoutineCreated }: Props) {
+  const insets = useSafeAreaInsets()
   const { createRoutine } = useRoutines()
 
   const [goal, setGoal] = useState<'hypertrophy' | 'strength' | 'fat_loss' | 'recomp'>('hypertrophy')
@@ -184,23 +187,26 @@ Parámetros del usuario:
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={handleClose}>
-      <View style={styles.overlay}>
-        <View style={styles.sheet}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={styles.overlay}
+      >
+        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 20) }]}>
           {/* Header */}
           <View style={styles.header}>
-            <View>
+            <View style={{ flex: 1, marginRight: 10 }}>
               <View style={styles.badgeRow}>
-                <Sparkles size={14} color="#38BDF8" />
+                <Sparkles size={14} color="#A78BFA" />
                 <Text style={styles.badgeText}>GENERADOR DE RUTINAS IA</Text>
               </View>
-              <Text style={styles.headerTitle}>Diseñar Rutina a Medida</Text>
+              <Text style={styles.headerTitle} numberOfLines={1}>Diseñar Rutina a Medida</Text>
             </View>
             <TouchableOpacity onPress={handleClose} style={styles.closeBtn}>
-              <X size={20} color="#94A3B8" />
+              <X size={20} color="#A1A1AA" />
             </TouchableOpacity>
           </View>
 
-          <ScrollView style={styles.body} showsVerticalScrollIndicator={false}>
+          <ScrollView style={styles.body} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
             {!generatedRoutine ? (
               <View>
                 {/* 1. Objetivo */}
@@ -345,11 +351,11 @@ Parámetros del usuario:
                   disabled={loading}
                 >
                   {loading ? (
-                    <ActivityIndicator color="#0F172A" />
+                    <ActivityIndicator color="#09090B" />
                   ) : (
                     <>
-                      <Sparkles size={18} color="#0F172A" />
-                      <Text style={styles.generateBtnText}>Generar Rutina con IA (~300ms)</Text>
+                      <Sparkles size={18} color="#09090B" />
+                      <Text style={styles.generateBtnText}>Generar Rutina con IA</Text>
                     </>
                   )}
                 </TouchableOpacity>
@@ -409,10 +415,10 @@ Parámetros del usuario:
                   disabled={saving}
                 >
                   {saving ? (
-                    <ActivityIndicator color="#0F172A" />
+                    <ActivityIndicator color="#09090B" />
                   ) : (
                     <>
-                      <Check size={20} color="#0F172A" />
+                      <Check size={20} color="#09090B" />
                       <Text style={styles.saveRoutineBtnText}>Guardar en Mis Rutinas</Text>
                     </>
                   )}
@@ -428,7 +434,7 @@ Parámetros del usuario:
             )}
           </ScrollView>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   )
 }
@@ -440,13 +446,13 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   sheet: {
-    backgroundColor: '#090D16',
+    backgroundColor: '#121215',
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     maxHeight: '92%',
     paddingBottom: Platform.OS === 'ios' ? 40 : 20,
     borderWidth: 1,
-    borderColor: '#1E293B',
+    borderColor: '#27272A',
   },
   header: {
     flexDirection: 'row',
@@ -456,7 +462,7 @@ const styles = StyleSheet.create({
     paddingTop: 20,
     paddingBottom: 14,
     borderBottomWidth: 1,
-    borderBottomColor: '#1E293B',
+    borderBottomColor: '#27272A',
   },
   badgeRow: {
     flexDirection: 'row',
@@ -465,13 +471,13 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   badgeText: {
-    color: '#38BDF8',
+    color: '#A78BFA',
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 0.8,
   },
   headerTitle: {
-    color: '#F8FAFC',
+    color: '#FAFAFA',
     fontSize: 18,
     fontWeight: '700',
   },
@@ -479,7 +485,9 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: '#1E293B',
+    backgroundColor: '#18181B',
+    borderWidth: 1,
+    borderColor: '#27272A',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -487,7 +495,7 @@ const styles = StyleSheet.create({
     padding: 20,
   },
   sectionLabel: {
-    color: '#CBD5E1',
+    color: '#D4D4D8',
     fontSize: 13,
     fontWeight: '700',
     marginBottom: 8,
@@ -505,24 +513,24 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   pillBtn: {
-    backgroundColor: '#0F172A',
+    backgroundColor: '#18181B',
     paddingVertical: 9,
     paddingHorizontal: 14,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#1E293B',
+    borderColor: '#27272A',
   },
   pillBtnActive: {
-    backgroundColor: '#0B2238',
-    borderColor: '#0284C7',
+    backgroundColor: 'rgba(124, 58, 237, 0.16)',
+    borderColor: '#7C3AED',
   },
   pillBtnText: {
-    color: '#94A3B8',
+    color: '#A1A1AA',
     fontSize: 12,
     fontWeight: '600',
   },
   pillBtnTextActive: {
-    color: '#38BDF8',
+    color: '#C4B5FD',
     fontWeight: '700',
   },
   rowTwoCols: {
@@ -536,34 +544,34 @@ const styles = StyleSheet.create({
   },
   numPill: {
     flex: 1,
-    backgroundColor: '#0F172A',
+    backgroundColor: '#18181B',
     paddingVertical: 8,
     borderRadius: 8,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#1E293B',
+    borderColor: '#27272A',
   },
   numPillActive: {
-    backgroundColor: '#0B2238',
-    borderColor: '#0284C7',
+    backgroundColor: 'rgba(124, 58, 237, 0.16)',
+    borderColor: '#7C3AED',
   },
   numPillText: {
-    color: '#94A3B8',
+    color: '#A1A1AA',
     fontSize: 12,
     fontWeight: '700',
   },
   numPillTextActive: {
-    color: '#38BDF8',
+    color: '#C4B5FD',
   },
   textInput: {
-    backgroundColor: '#0F172A',
+    backgroundColor: '#18181B',
     borderRadius: 12,
     paddingHorizontal: 14,
     paddingVertical: 10,
-    color: '#F8FAFC',
+    color: '#FAFAFA',
     fontSize: 13,
     borderWidth: 1,
-    borderColor: '#1E293B',
+    borderColor: '#27272A',
     marginBottom: 20,
   },
   generateBtn: {
@@ -571,13 +579,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: '#38BDF8',
+    backgroundColor: '#FAFAFA',
     paddingVertical: 14,
     borderRadius: 14,
     marginBottom: 20,
   },
   generateBtnText: {
-    color: '#0F172A',
+    color: '#09090B',
     fontSize: 15,
     fontWeight: '800',
   },
@@ -585,20 +593,20 @@ const styles = StyleSheet.create({
     paddingBottom: 20,
   },
   routineHeaderCard: {
-    backgroundColor: '#0F172A',
+    backgroundColor: '#18181B',
     borderRadius: 16,
     padding: 16,
     marginBottom: 16,
     borderWidth: 1,
-    borderColor: '#1E293B',
+    borderColor: '#27272A',
   },
   routineTitle: {
-    color: '#F8FAFC',
+    color: '#FAFAFA',
     fontSize: 17,
     fontWeight: '800',
   },
   routineDesc: {
-    color: '#94A3B8',
+    color: '#A1A1AA',
     fontSize: 13,
     marginTop: 4,
     lineHeight: 18,
@@ -612,7 +620,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#0B2238',
+    backgroundColor: '#27272A',
     paddingVertical: 4,
     paddingHorizontal: 10,
     borderRadius: 8,
@@ -623,18 +631,18 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   exercisesListTitle: {
-    color: '#F8FAFC',
+    color: '#FAFAFA',
     fontSize: 14,
     fontWeight: '700',
     marginBottom: 10,
   },
   exerciseCard: {
-    backgroundColor: '#0F172A',
+    backgroundColor: '#18181B',
     borderRadius: 14,
     padding: 14,
     marginBottom: 10,
     borderWidth: 1,
-    borderColor: '#1E293B',
+    borderColor: '#27272A',
   },
   exCardTop: {
     flexDirection: 'row',
@@ -643,10 +651,10 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   exIndexText: {
-    color: '#38BDF8',
+    color: '#A78BFA',
     fontSize: 13,
     fontWeight: '800',
-    backgroundColor: '#0B2238',
+    backgroundColor: 'rgba(124, 58, 237, 0.16)',
     width: 24,
     height: 24,
     borderRadius: 12,
@@ -654,12 +662,12 @@ const styles = StyleSheet.create({
     lineHeight: 24,
   },
   exName: {
-    color: '#F8FAFC',
+    color: '#FAFAFA',
     fontSize: 14,
     fontWeight: '700',
   },
   exNotes: {
-    color: '#94A3B8',
+    color: '#A1A1AA',
     fontSize: 11,
     marginTop: 2,
   },
@@ -669,18 +677,18 @@ const styles = StyleSheet.create({
   },
   exParamBadge: {
     flex: 1,
-    backgroundColor: '#1E293B',
+    backgroundColor: '#27272A',
     paddingVertical: 6,
     borderRadius: 8,
     alignItems: 'center',
   },
   exParamVal: {
-    color: '#F8FAFC',
+    color: '#FAFAFA',
     fontSize: 13,
     fontWeight: '700',
   },
   exParamLabel: {
-    color: '#94A3B8',
+    color: '#A1A1AA',
     fontSize: 9,
     marginTop: 1,
   },
@@ -689,14 +697,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: '#38BDF8',
+    backgroundColor: '#FAFAFA',
     paddingVertical: 14,
     borderRadius: 14,
     marginTop: 10,
     marginBottom: 10,
   },
   saveRoutineBtnText: {
-    color: '#0F172A',
+    color: '#09090B',
     fontSize: 15,
     fontWeight: '800',
   },
@@ -705,7 +713,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   retryBtnText: {
-    color: '#94A3B8',
+    color: '#A1A1AA',
     fontSize: 13,
     fontWeight: '600',
   },

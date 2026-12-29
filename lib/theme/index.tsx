@@ -19,34 +19,21 @@ export interface ThemeColors {
 }
 
 export const darkColors: ThemeColors = {
-  background: '#0A0A0A',
-  card: '#121212',
-  cardSubtle: '#181818',
-  border: 'rgba(255, 255, 255, 0.08)',
-  text: '#FFFFFF',
-  textSecondary: 'rgba(255, 255, 255, 0.65)',
-  textMuted: 'rgba(255, 255, 255, 0.4)',
+  background: '#09090B',
+  card: '#18181B',
+  cardSubtle: '#27272A',
+  border: '#27272A',
+  text: '#FAFAFA',
+  textSecondary: '#A1A1AA',
+  textMuted: '#71717A',
   primary: '#38BDF8',
   primaryLight: 'rgba(56, 189, 248, 0.12)',
-  secondary: '#2563EB',
-  accent: '#00FF88',
-  surface: '#1A1A1A',
+  secondary: '#A78BFA',
+  accent: '#10B981',
+  surface: '#121215',
 }
 
-export const lightColors: ThemeColors = {
-  background: '#F8FAFC',
-  card: '#FFFFFF',
-  cardSubtle: '#F1F5F9',
-  border: 'rgba(0, 0, 0, 0.08)',
-  text: '#0F172A',
-  textSecondary: '#475569',
-  textMuted: '#94A3B8',
-  primary: '#0284C7',
-  primaryLight: 'rgba(2, 132, 199, 0.1)',
-  secondary: '#2563EB',
-  accent: '#10B981',
-  surface: '#FFFFFF',
-}
+export const lightColors: ThemeColors = darkColors
 
 interface ThemeContextType {
   mode: ThemeMode
@@ -67,37 +54,21 @@ const ThemeContext = createContext<ThemeContextType>({
 })
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [mode, setModeState] = useState<ThemeMode>('dark')
+  const [mode] = useState<ThemeMode>('dark')
 
   useEffect(() => {
-    async function loadTheme() {
-      try {
-        const saved = await AsyncStorage.getItem(THEME_STORAGE_KEY)
-        if (saved === 'dark' || saved === 'light') {
-          setModeState(saved)
-        }
-      } catch (e) {
-        console.log('Error loading theme:', e)
-      }
-    }
-    loadTheme()
+    AsyncStorage.setItem(THEME_STORAGE_KEY, 'dark').catch(() => {})
   }, [])
 
-  const setMode = async (newMode: ThemeMode) => {
-    setModeState(newMode)
+  const setMode = async () => {
     try {
-      await AsyncStorage.setItem(THEME_STORAGE_KEY, newMode)
-    } catch (e) {
-      console.log('Error saving theme:', e)
-    }
+      await AsyncStorage.setItem(THEME_STORAGE_KEY, 'dark')
+    } catch {}
   }
 
-  const toggleTheme = () => {
-    const next = mode === 'dark' ? 'light' : 'dark'
-    setMode(next)
-  }
+  const toggleTheme = () => {}
 
-  const colors = mode === 'dark' ? darkColors : lightColors
+  const colors = darkColors
   const isDark = mode === 'dark'
 
   return (

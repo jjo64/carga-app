@@ -154,12 +154,12 @@ const styles = StyleSheet.create({
     marginVertical: 3,
   },
   completedContainer: {
-    backgroundColor: '#0a1d12',
-    borderColor: '#00ff8833',
+    backgroundColor: 'rgba(16, 185, 129, 0.08)',
+    borderColor: 'rgba(16, 185, 129, 0.35)',
   },
   warmupContainer: {
-    backgroundColor: '#1f1a0e',
-    borderColor: '#ffb70333',
+    backgroundColor: 'rgba(245, 158, 11, 0.08)',
+    borderColor: 'rgba(245, 158, 11, 0.3)',
   },
   setNumberBtn: {
     width: 28,
@@ -211,7 +211,7 @@ const styles = StyleSheet.create({
     paddingVertical: Platform.OS === 'ios' ? 8 : 4,
   },
   completedInput: {
-    color: theme.colors.primary,
+    color: theme.colors.optimal,
   },
   unitText: {
     color: theme.colors.textMuted,
@@ -228,8 +228,8 @@ const styles = StyleSheet.create({
     borderColor: theme.colors.border,
   },
   checkBtnCompleted: {
-    backgroundColor: theme.colors.primary,
-    borderColor: theme.colors.primary,
+    backgroundColor: theme.colors.optimal,
+    borderColor: theme.colors.optimal,
   },
   checkBtnDisabled: {
     opacity: 0.5,

@@ -4,6 +4,7 @@ import {
   DailyStepsRecord,
   loadStepsData,
   getTodayStepsRecord,
+  getWeeklyStepsTotal,
   updateDailySteps,
   syncHardwarePedometer,
   setDailyStepGoal,
@@ -12,6 +13,7 @@ import {
 
 export function useSteps() {
   const [todayRecord, setTodayRecord] = useState<DailyStepsRecord>(getTodayStepsRecord())
+  const [weeklySteps, setWeeklySteps] = useState<number>(getWeeklyStepsTotal())
   const [isSensorAvailable, setIsSensorAvailable] = useState<boolean | null>(null)
   const [loading, setLoading] = useState(true)
 
@@ -19,6 +21,7 @@ export function useSteps() {
     await loadStepsData()
     await syncHardwarePedometer()
     setTodayRecord(getTodayStepsRecord())
+    setWeeklySteps(getWeeklyStepsTotal())
     setLoading(false)
   }, [])
 
@@ -44,6 +47,7 @@ export function useSteps() {
 
     const unsub = subscribeToStepUpdates(() => {
       setTodayRecord(getTodayStepsRecord())
+      setWeeklySteps(getWeeklyStepsTotal())
     })
 
     return () => {
@@ -55,18 +59,21 @@ export function useSteps() {
   const setGoal = async (newGoal: number) => {
     await setDailyStepGoal(newGoal)
     setTodayRecord(getTodayStepsRecord())
+    setWeeklySteps(getWeeklyStepsTotal())
   }
 
   const logManualSteps = async (steps: number) => {
     const today = new Date().toISOString().split('T')[0]
     const updated = await updateDailySteps(today, steps)
     setTodayRecord(updated)
+    setWeeklySteps(getWeeklyStepsTotal())
     return updated
   }
 
   return {
     todayRecord,
     steps: todayRecord.steps,
+    weeklySteps,
     goal: todayRecord.goal,
     distanceKm: todayRecord.distanceKm,
     caloriesBurned: todayRecord.caloriesBurned,

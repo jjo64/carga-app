@@ -10,6 +10,7 @@ import {
   TextInput,
   Alert,
   Platform,
+  KeyboardAvoidingView,
 } from 'react-native'
 import { useLocalSearchParams, useRouter, Stack } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -302,8 +303,11 @@ export default function RoutineDetailScreen() {
           animationType="slide"
           onRequestClose={() => setModalVisible(false)}
         >
-          <View style={styles.modalOverlay}>
-            <View style={styles.modalSheet}>
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+            style={styles.modalOverlay}
+          >
+            <View style={[styles.modalSheet, { paddingBottom: Math.max(insets.bottom, 20) }]}>
               <View style={styles.modalHandle} />
               <View style={styles.modalHeader}>
                 <Text style={styles.modalTitle}>Añadir Ejercicio</Text>
@@ -312,7 +316,7 @@ export default function RoutineDetailScreen() {
                 </TouchableOpacity>
               </View>
 
-              <ScrollView style={styles.modalScroll}>
+              <ScrollView style={styles.modalScroll} keyboardShouldPersistTaps="handled">
                 <View style={styles.modalForm}>
                   <View style={styles.inputGroup}>
                     <Text style={styles.inputLabel}>NOMBRE DEL EJERCICIO *</Text>
@@ -322,7 +326,6 @@ export default function RoutineDetailScreen() {
                       placeholderTextColor="rgba(255,255,255,0.25)"
                       value={name}
                       onChangeText={setName}
-                      autoFocus
                     />
                   </View>
 
@@ -404,7 +407,7 @@ export default function RoutineDetailScreen() {
                 </View>
               </ScrollView>
             </View>
-          </View>
+          </KeyboardAvoidingView>
         </Modal>
         {/* Edit Routine Full Modal */}
         <CreateRoutineModal

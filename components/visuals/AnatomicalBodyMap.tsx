@@ -45,17 +45,16 @@ export default function AnatomicalBodyMap({
     if (data?.status === 'optimal') return '#38BDF8' // Óptimo: Cyan / Sky
     if (data?.status === 'moderate') return '#F59E0B' // Moderado: Ámbar
     if (data?.status === 'low') return '#71717A' // Bajo: Gris
-    if (isSelected(muscle)) return '#38BDF8' // Seleccionado
     return '#27272A'
   }
 
   const getStroke = (muscle: string) => {
     if (isSelected(muscle)) return '#FFFFFF'
-    return 'rgba(0, 0, 0, 0.4)'
+    return 'rgba(0, 0, 0, 0.45)'
   }
 
   const getStrokeWidth = (muscle: string) => {
-    return isSelected(muscle) ? 1.5 : 0.6
+    return isSelected(muscle) ? 2 : 0.6
   }
 
   const figureWidth = Math.min(availableWidth * 0.46, 160)

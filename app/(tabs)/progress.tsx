@@ -41,6 +41,7 @@ import { EXERCISE_DATABASE, ExerciseDefinition } from '@/constants/exerciseDatab
 import Svg, { Path, Circle, Rect, Defs, LinearGradient, Stop } from 'react-native-svg'
 import { useBodyMeasurements } from '@/lib/hooks/useBodyMeasurements'
 import { useWorkoutHistory } from '@/lib/hooks/useWorkout'
+import { useActiveWorkout } from '@/lib/hooks/useActiveWorkout'
 import { useAuth } from '@/lib/hooks/useAuth'
 
 const MUSCLE_LIST = [
@@ -134,6 +135,8 @@ export default function ProgressScreen() {
   const { profile } = useAuth()
   const { measurements, addMeasurement } = useBodyMeasurements()
   const { history } = useWorkoutHistory()
+  const { activeWorkout } = useActiveWorkout()
+  const hasFloatingBar = Boolean(activeWorkout?.isMinimized)
 
   const [selectedMuscle, setSelectedMuscle] = useState<string>('Pecho')
   const [exerciseTab, setExerciseTab] = useState<'completed' | 'all'>('completed')
@@ -295,7 +298,7 @@ export default function ProgressScreen() {
           styles.content,
           {
             paddingTop: insets.top + 8,
-            paddingBottom: insets.bottom + 48,
+            paddingBottom: insets.bottom + (hasFloatingBar ? 104 : 40),
           },
         ]}
         showsVerticalScrollIndicator={false}
@@ -518,7 +521,7 @@ export default function ProgressScreen() {
 
                       <View style={styles.exerciseCardRight}>
                         <View style={styles.viewProgressPill}>
-                          <Text style={styles.viewProgressText}>Ver Progreso</Text>
+                          <Text style={styles.viewProgressText} numberOfLines={1}>PRs</Text>
                           <ChevronRight size={14} color="#38BDF8" />
                         </View>
                       </View>
@@ -560,7 +563,7 @@ export default function ProgressScreen() {
 
                     <View style={styles.exerciseCardRight}>
                       <View style={styles.viewProgressPill}>
-                        <Text style={styles.viewProgressText}>Ver Progreso</Text>
+                        <Text style={styles.viewProgressText} numberOfLines={1}>PRs</Text>
                         <ChevronRight size={14} color="#38BDF8" />
                       </View>
                     </View>
@@ -574,7 +577,7 @@ export default function ProgressScreen() {
         {/* ── 3. Weight Progression Card ── */}
         <View style={styles.chartCard}>
           <View style={styles.chartCardHeader}>
-            <View>
+            <View style={{ flex: 1, marginRight: 10 }}>
               <Text style={styles.chartTitle}>PESO CORPORAL & COMPOSICIÓN</Text>
               <Text
                 style={[
@@ -710,7 +713,7 @@ export default function ProgressScreen() {
         onRequestClose={() => setShowLogWeightModal(false)}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           style={styles.modalOverlay}
         >
           <View style={[styles.modalSheet, { paddingBottom: Math.max(insets.bottom, 24) }]}>

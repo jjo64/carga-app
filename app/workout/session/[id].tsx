@@ -13,6 +13,7 @@ import {
   Share,
   AppState,
   Vibration,
+  KeyboardAvoidingView,
 } from 'react-native'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useRouter, useLocalSearchParams, Stack } from 'expo-router'
@@ -26,6 +27,7 @@ import { EXERCISE_DATABASE, ExerciseDefinition } from '@/constants/exerciseDatab
 import {
   DEFAULT_STARTER_ROUTINES,
   recordWorkoutSession,
+  updateLocalWorkoutInHistory,
   getSetPlaceholder,
   discardWorkoutSession,
   useWorkoutHistory,
@@ -87,6 +89,7 @@ export default function LiveWorkoutSessionScreen() {
   const [showAddModal, setShowAddModal] = useState(false)
   const [showPainModal, setShowPainModal] = useState(false)
   const [detailModalExercise, setDetailModalExercise] = useState<ExerciseDefinition | null>(null)
+  const [savedSessionId, setSavedSessionId] = useState<string | null>(null)
   const carouselScrollRef = useRef<ScrollView>(null)
 
   // Calculated finish stats
@@ -679,7 +682,7 @@ export default function LiveWorkoutSessionScreen() {
 
     setSaving(true)
     try {
-      await recordWorkoutSession({
+      const savedItem = await recordWorkoutSession({
         userId: user?.id,
         routineId: params.id,
         routineName: routineTitle,
@@ -690,12 +693,33 @@ export default function LiveWorkoutSessionScreen() {
         exercises: exerciseDataForSave,
       })
 
+      if (savedItem?.id) {
+        setSavedSessionId(savedItem.id)
+      }
+
       await AsyncStorage.removeItem(`@workout_session_start_${params.id || 'current'}`)
       await finishWorkout()
     } catch (e) {
       console.log('Error in recordWorkoutSession:', e)
     } finally {
       setSaving(false)
+    }
+  }
+
+  const handleAdjustSavedDuration = async (nextMins: number) => {
+    setFinishEditedMinutes(nextMins)
+    if (!savedSessionId) return
+    updateLocalWorkoutInHistory(savedSessionId, { durationMinutes: nextMins })
+    try {
+      const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(savedSessionId)
+      if (isUUID) {
+        await supabase
+          .from('workout_sessions')
+          .update({ duration_minutes: nextMins })
+          .eq('id', savedSessionId)
+      }
+    } catch (e) {
+      console.log('Error updating saved workout duration:', e)
     }
   }
 
@@ -747,7 +771,7 @@ export default function LiveWorkoutSessionScreen() {
         }}
       />
 
-      {/* ── Top Control Bar with Live Chronometer, Discard, Minimize & Rest Settings ── */}
+      {/* ── Top Control Bar with Live Chronometer, Discard & Finish ── */}
       <View style={styles.topBar}>
         <TouchableOpacity
           onPress={handlePromptDiscard}
@@ -757,18 +781,22 @@ export default function LiveWorkoutSessionScreen() {
           <Text style={styles.discardTopText}>Descartar</Text>
         </TouchableOpacity>
 
-        {/* Live Running Stopwatch Chronometer & Rest Pill */}
-        <TouchableOpacity
-          onPress={() => {
-            setManualDurationInput(String(Math.max(1, Math.round(elapsedSeconds / 60))))
-            setShowEditDurationModal(true)
-          }}
-          style={styles.liveTimerPill}
-          activeOpacity={0.8}
-        >
-          <Ionicons name="time-outline" size={13} color="#A1A1AA" />
-          <Text style={styles.liveTimerText}>{formatChronometer(elapsedSeconds)}</Text>
+        {/* Live Running Stopwatch Chronometer & Rest Pill (Non-nested touchables) */}
+        <View style={styles.liveTimerPill}>
+          <TouchableOpacity
+            onPress={() => {
+              setManualDurationInput(String(Math.max(1, Math.round(elapsedSeconds / 60))))
+              setShowEditDurationModal(true)
+            }}
+            style={styles.innerTimerBtn}
+            activeOpacity={0.8}
+          >
+            <Ionicons name="time-outline" size={13} color="#A1A1AA" />
+            <Text style={styles.liveTimerText}>{formatChronometer(elapsedSeconds)}</Text>
+          </TouchableOpacity>
+
           <Text style={styles.timerDivider}>·</Text>
+
           <TouchableOpacity
             onPress={() => {
               setRestTimerEnabled((prev) => !prev)
@@ -785,19 +813,7 @@ export default function LiveWorkoutSessionScreen() {
               {restTimerEnabled ? `${defaultRestSeconds}s` : 'Off'}
             </Text>
           </TouchableOpacity>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          onPress={() => {
-            minimizeWorkout()
-            router.replace('/(tabs)')
-          }}
-          style={styles.minimizeTopBtn}
-          activeOpacity={0.7}
-        >
-          <Ionicons name="contract-outline" size={14} color="#38BDF8" style={{ marginRight: 4 }} />
-          <Text style={styles.minimizeTopText}>Minimizar</Text>
-        </TouchableOpacity>
+        </View>
 
         <TouchableOpacity
           onPress={handleInitiateFinish}
@@ -808,10 +824,16 @@ export default function LiveWorkoutSessionScreen() {
         </TouchableOpacity>
       </View>
 
-      <ScrollView
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 110 }]}
-        showsVerticalScrollIndicator={false}
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 24}
       >
+        <ScrollView
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 110 }]}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
         {/* ── Main Exercise High Definition Illustration Banner ── */}
         <View style={styles.illustrationSection}>
           <ExerciseIllustration
@@ -934,6 +956,68 @@ export default function LiveWorkoutSessionScreen() {
               <Ionicons name="information-circle-outline" size={13} color="#A1A1AA" />
               <Text style={styles.infoPillBtnText}>Detalles</Text>
             </TouchableOpacity>
+
+            {exercises.length > 1 && (
+              <>
+                <TouchableOpacity
+                  style={[styles.infoPillBtn, activeExerciseIndex === 0 && { opacity: 0.35 }]}
+                  disabled={activeExerciseIndex === 0}
+                  onPress={() => {
+                    const next = [...exercises]
+                    const idx = activeExerciseIndex
+                    ;[next[idx - 1], next[idx]] = [next[idx], next[idx - 1]]
+                    setExercises(next)
+                    setActiveExerciseIndex(idx - 1)
+                  }}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons name="chevron-back" size={13} color="#A1A1AA" />
+                  <Text style={styles.infoPillBtnText}>Mover</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.infoPillBtn, activeExerciseIndex >= exercises.length - 1 && { opacity: 0.35 }]}
+                  disabled={activeExerciseIndex >= exercises.length - 1}
+                  onPress={() => {
+                    const next = [...exercises]
+                    const idx = activeExerciseIndex
+                    ;[next[idx], next[idx + 1]] = [next[idx + 1], next[idx]]
+                    setExercises(next)
+                    setActiveExerciseIndex(idx + 1)
+                  }}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.infoPillBtnText}>Mover</Text>
+                  <Ionicons name="chevron-forward" size={13} color="#A1A1AA" />
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.removeExercisePillBtn}
+                  onPress={() => {
+                    Alert.alert(
+                      'Quitar ejercicio',
+                      `¿Quitar "${currentExercise.name}" de esta sesión?`,
+                      [
+                        { text: 'Cancelar', style: 'cancel' },
+                        {
+                          text: 'Quitar',
+                          style: 'destructive',
+                          onPress: () => {
+                            const next = exercises.filter((_, idx) => idx !== activeExerciseIndex)
+                            setExercises(next)
+                            setActiveExerciseIndex(Math.min(activeExerciseIndex, next.length - 1))
+                          },
+                        },
+                      ]
+                    )
+                  }}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons name="trash-outline" size={13} color="#F87171" />
+                  <Text style={styles.removeExercisePillBtnText}>Quitar</Text>
+                </TouchableOpacity>
+              </>
+            )}
           </View>
 
           {/* ── AI Cognitive Progressive Overload Recommendation Card ── */}
@@ -1102,7 +1186,8 @@ export default function LiveWorkoutSessionScreen() {
         >
           <Text style={styles.addSerieBtnText}>+ Añadir serie</Text>
         </TouchableOpacity>
-      </ScrollView>
+        </ScrollView>
+      </KeyboardAvoidingView>
 
       {/* Rest Timer Floating Bar */}
       {isResting && (
@@ -1276,122 +1361,126 @@ export default function LiveWorkoutSessionScreen() {
         onRequestClose={() => setShowFinishModal(false)}
       >
         <View style={styles.finishOverlay}>
-          <View style={styles.finishCard}>
-            <Text style={{ fontSize: 36, textAlign: 'center' }}>🏆</Text>
-            <Text style={styles.finishTitle}>¡Entrenamiento Guardado!</Text>
-            <Text style={styles.finishRoutineName}>{routineTitle}</Text>
+          <View style={[styles.finishCard, { maxHeight: '88%', padding: 0 }]}>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              style={{ width: '100%' }}
+              contentContainerStyle={{ padding: 22, alignItems: 'center', gap: 10 }}
+            >
+              <Text style={{ fontSize: 36, textAlign: 'center' }}>🏆</Text>
+              <Text style={styles.finishTitle}>¡Entrenamiento Guardado!</Text>
+              <Text style={styles.finishRoutineName}>{routineTitle}</Text>
 
-            {/* Editable Duration Row in Finish Modal */}
-            <View style={styles.finishDurationEditRow}>
-              <Text style={styles.finishDurationLabel}>⏱️ Duración total:</Text>
-              <View style={styles.finishDurationControls}>
-                <TouchableOpacity
-                  onPress={() => {
-                    const next = Math.max(1, finishEditedMinutes - 5)
-                    setFinishEditedMinutes(next)
-                    handleConfirmSaveWorkout(next)
-                  }}
-                  style={styles.finishMiniStepBtn}
-                >
-                  <Text style={styles.finishMiniStepText}>-5</Text>
-                </TouchableOpacity>
-                <Text style={styles.finishDurationValText}>{finishEditedMinutes} min</Text>
-                <TouchableOpacity
-                  onPress={() => {
-                    const next = finishEditedMinutes + 5
-                    setFinishEditedMinutes(next)
-                    handleConfirmSaveWorkout(next)
-                  }}
-                  style={styles.finishMiniStepBtn}
-                >
-                  <Text style={styles.finishMiniStepText}>+5</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-
-            <View style={styles.finishStatsGrid}>
-              <View style={styles.finishStatBox}>
-                <Text style={styles.finishStatVal}>
-                  {finishStats.completedSetsCount || exercises.reduce((s, e) => s + e.sets.length, 0)}
-                </Text>
-                <Text style={styles.finishStatLabel}>Series</Text>
-              </View>
-
-              <View style={styles.finishStatBox}>
-                <Text style={styles.finishStatVal}>
-                  {finishStats.totalVolumeKg >= 1000
-                    ? `${(finishStats.totalVolumeKg / 1000).toFixed(1)}t`
-                    : `${finishStats.totalVolumeKg}kg`}
-                </Text>
-                <Text style={styles.finishStatLabel}>Volumen</Text>
-              </View>
-
-              <View style={styles.finishStatBox}>
-                <Text style={styles.finishStatVal}>
-                  🥇 {finishStats.recordsCount}
-                </Text>
-                <Text style={styles.finishStatLabel}>Récords PR</Text>
-              </View>
-            </View>
-
-            {/* AI Performance & Progressive Overload Card */}
-            <View style={styles.finishAiPerformanceCard}>
-              <View style={styles.finishAiHeaderRow}>
-                <View style={styles.finishAiBadge}>
-                  <Text style={{ fontSize: 13 }}>⚡</Text>
-                  <Text style={styles.finishAiBadgeText}>ANÁLISIS DE RENDIMIENTO IA</Text>
+              {/* Editable Duration Row in Finish Modal */}
+              <View style={styles.finishDurationEditRow}>
+                <Text style={styles.finishDurationLabel}>Duración total:</Text>
+                <View style={styles.finishDurationControls}>
+                  <TouchableOpacity
+                    onPress={() => {
+                      const next = Math.max(1, finishEditedMinutes - 5)
+                      handleAdjustSavedDuration(next)
+                    }}
+                    style={styles.finishMiniStepBtn}
+                  >
+                    <Text style={styles.finishMiniStepText}>-5</Text>
+                  </TouchableOpacity>
+                  <Text style={styles.finishDurationValText}>{finishEditedMinutes} min</Text>
+                  <TouchableOpacity
+                    onPress={() => {
+                      const next = finishEditedMinutes + 5
+                      handleAdjustSavedDuration(next)
+                    }}
+                    style={styles.finishMiniStepBtn}
+                  >
+                    <Text style={styles.finishMiniStepText}>+5</Text>
+                  </TouchableOpacity>
                 </View>
-                <Text style={styles.finishAiCaloriesText}>🔥 {finishStats.caloriesBurned} kcal</Text>
               </View>
 
-              <View style={styles.finishOverloadRow}>
-                <Text style={styles.finishOverloadTitle}>
-                  {finishStats.volumePctChange > 0
-                    ? `🔥 +${finishStats.volumePctChange}% de Sobrecarga Progresiva`
-                    : finishStats.previousVolumeKg === 0
-                    ? '🚀 Primera Sesión Registrada'
-                    : '⚡ Volumen Efectivo Consolidado'}
-                </Text>
-                <Text style={styles.finishOverloadSub}>
-                  {finishStats.volumePctChange > 0
-                    ? `Superaste en ${finishStats.volumeDiff} kg el tonelaje de tu sesión previa (${finishStats.previousVolumeKg} kg → ${finishStats.totalVolumeKg} kg).`
-                    : finishStats.previousVolumeKg === 0
-                    ? `Estableciste una base sólida de ${finishStats.totalVolumeKg} kg de tonelaje para tus futuras progresiones.`
-                    : `Completaste ${finishStats.totalVolumeKg} kg de tonelaje total con alta calidad técnica y estímulo mecánico.`}
-                </Text>
+              <View style={styles.finishStatsGrid}>
+                <View style={styles.finishStatBox}>
+                  <Text style={styles.finishStatVal}>
+                    {finishStats.completedSetsCount || exercises.reduce((s, e) => s + e.sets.length, 0)}
+                  </Text>
+                  <Text style={styles.finishStatLabel}>Series</Text>
+                </View>
+
+                <View style={styles.finishStatBox}>
+                  <Text style={styles.finishStatVal}>
+                    {finishStats.totalVolumeKg >= 1000
+                      ? `${(finishStats.totalVolumeKg / 1000).toFixed(1)}t`
+                      : `${finishStats.totalVolumeKg}kg`}
+                  </Text>
+                  <Text style={styles.finishStatLabel}>Volumen</Text>
+                </View>
+
+                <View style={styles.finishStatBox}>
+                  <Text style={styles.finishStatVal}>
+                    {finishStats.recordsCount}
+                  </Text>
+                  <Text style={styles.finishStatLabel}>Récords PR</Text>
+                </View>
               </View>
 
-              <View style={styles.finishAiMetaRow}>
-                <Text style={styles.finishAiMetaText}>
-                  Gasto calórico calculado para tus <Text style={{ color: '#38BDF8', fontWeight: '700' }}>{finishStats.userWeight} kg</Text> de peso corporal.
-                </Text>
+              {/* AI Performance & Progressive Overload Card */}
+              <View style={styles.finishAiPerformanceCard}>
+                <View style={styles.finishAiHeaderRow}>
+                  <View style={styles.finishAiBadge}>
+                    <Ionicons name="sparkles" size={12} color="#DDD6FE" />
+                    <Text style={styles.finishAiBadgeText}>ANÁLISIS DE RENDIMIENTO IA</Text>
+                  </View>
+                  <Text style={styles.finishAiCaloriesText}>{finishStats.caloriesBurned} kcal</Text>
+                </View>
+
+                <View style={styles.finishOverloadRow}>
+                  <Text style={styles.finishOverloadTitle}>
+                    {finishStats.volumePctChange > 0
+                      ? `+${finishStats.volumePctChange}% de Sobrecarga Progresiva`
+                      : finishStats.previousVolumeKg === 0
+                      ? 'Primera Sesión Registrada'
+                      : 'Volumen Efectivo Consolidado'}
+                  </Text>
+                  <Text style={styles.finishOverloadSub}>
+                    {finishStats.volumePctChange > 0
+                      ? `Superaste en ${finishStats.volumeDiff} kg el tonelaje de tu sesión previa (${finishStats.previousVolumeKg} kg → ${finishStats.totalVolumeKg} kg).`
+                      : finishStats.previousVolumeKg === 0
+                      ? `Estableciste una base sólida de ${finishStats.totalVolumeKg} kg de tonelaje para tus futuras progresiones.`
+                      : `Completaste ${finishStats.totalVolumeKg} kg de tonelaje total con alta calidad técnica y estímulo mecánico.`}
+                  </Text>
+                </View>
+
+                <View style={styles.finishAiMetaRow}>
+                  <Text style={styles.finishAiMetaText}>
+                    Gasto calórico calculado para tus <Text style={{ color: '#38BDF8', fontWeight: '700' }}>{finishStats.userWeight} kg</Text> de peso corporal.
+                  </Text>
+                </View>
               </View>
-            </View>
 
-            {/* Share Workout Button */}
-            <TouchableOpacity
-              style={styles.finishShareBtn}
-              onPress={handleShareWorkoutSession}
-              activeOpacity={0.85}
-            >
-              <Ionicons name="share-social-outline" size={18} color="#38BDF8" />
-              <Text style={styles.finishShareBtnText}>COMPARTIR ENTRENAMIENTO</Text>
-            </TouchableOpacity>
+              {/* Share Workout Button */}
+              <TouchableOpacity
+                style={styles.finishShareBtn}
+                onPress={handleShareWorkoutSession}
+                activeOpacity={0.85}
+              >
+                <Ionicons name="share-social-outline" size={18} color="#38BDF8" />
+                <Text style={styles.finishShareBtnText}>COMPARTIR ENTRENAMIENTO</Text>
+              </TouchableOpacity>
 
-            <TouchableOpacity
-              style={styles.finishSaveBtn}
-              onPress={() => {
-                setShowFinishModal(false)
-                router.replace('/(tabs)/profile')
-              }}
-              activeOpacity={0.9}
-            >
-              {saving ? (
-                <ActivityIndicator color="#09090B" />
-              ) : (
-                <Text style={styles.finishSaveBtnText}>VER EN MI PERFIL</Text>
-              )}
-            </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.finishSaveBtn}
+                onPress={() => {
+                  setShowFinishModal(false)
+                  router.replace('/(tabs)/profile')
+                }}
+                activeOpacity={0.9}
+              >
+                {saving ? (
+                  <ActivityIndicator color="#09090B" />
+                ) : (
+                  <Text style={styles.finishSaveBtnText}>VER EN MI PERFIL</Text>
+                )}
+              </TouchableOpacity>
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -1471,8 +1560,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#27272A',
     borderRadius: 9999,
-    paddingHorizontal: 12,
+    paddingHorizontal: 10,
     paddingVertical: 6,
+  },
+  innerTimerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
   },
   liveTimerText: {
     color: '#FAFAFA',
@@ -1501,21 +1595,6 @@ const styles = StyleSheet.create({
     marginLeft: -4,
     justifyContent: 'center',
     alignItems: 'center',
-  },
-  minimizeTopBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#18181B',
-    borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.35)',
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-    borderRadius: 9999,
-  },
-  minimizeTopText: {
-    color: '#38BDF8',
-    fontSize: 12,
-    fontWeight: '700',
   },
   finishTopBtn: {
     backgroundColor: '#FAFAFA',
@@ -1628,6 +1707,7 @@ const styles = StyleSheet.create({
   },
   exerciseActionsRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: 8,
   },
@@ -1660,6 +1740,22 @@ const styles = StyleSheet.create({
   },
   infoPillBtnText: {
     color: '#A1A1AA',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  removeExercisePillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(239, 68, 68, 0.1)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(239, 68, 68, 0.25)',
+  },
+  removeExercisePillBtnText: {
+    color: '#F87171',
     fontSize: 11,
     fontWeight: '700',
   },
@@ -1721,17 +1817,17 @@ const styles = StyleSheet.create({
   },
   /* ── Sets Table Styles (Clean layout with zero overlap) ── */
   tableContainer: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 12,
     marginTop: 4,
   },
   tableHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 6,
-    gap: 6,
+    gap: 5,
   },
   thSet: {
-    width: 32,
+    width: 30,
     color: '#71717A',
     fontSize: 11,
     fontWeight: '700',
@@ -1740,6 +1836,7 @@ const styles = StyleSheet.create({
   },
   thAnterior: {
     flex: 1,
+    minWidth: 58,
     color: '#71717A',
     fontSize: 11,
     fontWeight: '700',
@@ -1747,7 +1844,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   thKg: {
-    width: 62,
+    width: 56,
     color: '#71717A',
     fontSize: 11,
     fontWeight: '700',
@@ -1755,7 +1852,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   thReps: {
-    width: 62,
+    width: 56,
     color: '#71717A',
     fontSize: 11,
     fontWeight: '700',
@@ -1763,7 +1860,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   thCheck: {
-    width: 36,
+    width: 34,
     color: '#71717A',
     fontSize: 12,
     fontWeight: '700',
@@ -1779,13 +1876,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 4,
-    gap: 6,
+    gap: 5,
   },
   tableRowCompleted: {
     opacity: 0.9,
   },
   serieNumBox: {
-    width: 32,
+    width: 30,
     height: 36,
     borderRadius: 8,
     alignItems: 'center',
@@ -1827,6 +1924,7 @@ const styles = StyleSheet.create({
   },
   previaText: {
     flex: 1,
+    minWidth: 58,
     color: '#71717A',
     fontSize: 12,
     fontWeight: '600',
@@ -1834,7 +1932,7 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   inputContainer: {
-    width: 62,
+    width: 56,
     height: 36,
     backgroundColor: '#18181B',
     borderRadius: 8,
@@ -1861,7 +1959,7 @@ const styles = StyleSheet.create({
     color: '#10B981',
   },
   checkCircleBtn: {
-    width: 36,
+    width: 34,
     height: 36,
     borderRadius: 8,
     backgroundColor: '#27272A',

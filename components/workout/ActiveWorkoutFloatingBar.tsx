@@ -1,13 +1,14 @@
-﻿import React, { useEffect, useRef } from 'react'
-import { View, Text, StyleSheet, TouchableOpacity, Animated, Platform } from 'react-native'
+import React, { useEffect, useRef } from 'react'
+import { View, Text, StyleSheet, TouchableOpacity, Animated } from 'react-native'
 import { useRouter, useSegments } from 'expo-router'
-import { Ionicons } from '@expo/vector-icons'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { Check, ChevronUp, Play, Timer } from 'lucide-react-native'
 import { useActiveWorkout } from '@/lib/hooks/useActiveWorkout'
-import { typography } from '@/constants/typography'
 
 export default function ActiveWorkoutFloatingBar() {
   const router = useRouter()
   const segments = useSegments()
+  const insets = useSafeAreaInsets()
   const { activeWorkout, restoreWorkout, toggleSetComplete, skipRest } = useActiveWorkout()
 
   const pulseAnim = useRef(new Animated.Value(1)).current
@@ -75,16 +76,18 @@ export default function ActiveWorkoutFloatingBar() {
 
   const isResting = activeWorkout.isResting
   const accentColor = isResting ? '#F59E0B' : '#10B981'
+  const tabBarHeight = 58 + Math.max(insets.bottom, 8)
+  const bottomOffset = tabBarHeight + 10
 
   return (
-    <View style={styles.floatingContainer} pointerEvents="box-none">
+    <View style={[styles.floatingContainer, { bottom: bottomOffset }]} pointerEvents="box-none">
       <TouchableOpacity
         activeOpacity={0.92}
         onPress={handleExpand}
         style={[
           styles.card,
           {
-            borderColor: isResting ? 'rgba(245, 158, 11, 0.4)' : 'rgba(39, 39, 42, 0.9)',
+            borderColor: isResting ? 'rgba(245, 158, 11, 0.4)' : 'rgba(63, 63, 70, 0.9)',
           },
         ]}
       >
@@ -116,12 +119,12 @@ export default function ActiveWorkoutFloatingBar() {
 
             <View style={styles.subtitleRow}>
               {isResting ? (
-                <Text style={styles.restSubtitle}>
-                  ⏳ Descanso: <Text style={styles.restSecondsText}>{activeWorkout.restSeconds}s</Text> · Serie {currentSetNum}/{totalSets}
+                <Text style={styles.restSubtitle} numberOfLines={1}>
+                  Descanso: <Text style={styles.restSecondsText}>{activeWorkout.restSeconds}s</Text> · Serie {currentSetNum}/{totalSets}
                 </Text>
               ) : (
-                <Text style={styles.activeSubtitle}>
-                  Serie {currentSetNum}/{totalSets} · {currentSetData?.weightKg || currentSetData?.placeholderWeight || '—'} kg x {currentSetData?.reps || currentSetData?.placeholderReps || '10'} reps
+                <Text style={styles.activeSubtitle} numberOfLines={1}>
+                  Serie {currentSetNum}/{totalSets} · {currentSetData?.weightKg || currentSetData?.placeholderWeight || '—'} kg × {currentSetData?.reps || currentSetData?.placeholderReps || '10'}
                 </Text>
               )}
             </View>
@@ -129,7 +132,7 @@ export default function ActiveWorkoutFloatingBar() {
 
           {/* Live Chronometer */}
           <View style={styles.timerBadge}>
-            <Ionicons name="stopwatch-outline" size={12} color="#A1A1AA" style={{ marginRight: 3 }} />
+            <Timer size={12} color="#A1A1AA" style={{ marginRight: 3 }} />
             <Text style={styles.timerText}>{formatChronometer(activeWorkout.elapsedSeconds)}</Text>
           </View>
 
@@ -144,13 +147,13 @@ export default function ActiveWorkoutFloatingBar() {
           >
             {isResting ? (
               <>
-                <Ionicons name="play-forward" size={13} color="#F59E0B" />
+                <Play size={12} color="#F59E0B" fill="#F59E0B" />
                 <Text style={styles.skipRestText}>Saltar</Text>
               </>
             ) : (
               <>
-                <Ionicons name="checkmark" size={13} color="#10B981" />
-                <Text style={styles.completeSetText}>✓ Serie</Text>
+                <Check size={13} color="#10B981" strokeWidth={2.5} />
+                <Text style={styles.completeSetText}>Serie</Text>
               </>
             )}
           </TouchableOpacity>
@@ -160,8 +163,9 @@ export default function ActiveWorkoutFloatingBar() {
             activeOpacity={0.7}
             onPress={handleExpand}
             style={styles.expandBtn}
+            hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
           >
-            <Ionicons name="chevron-up" size={18} color="#FAFAFA" />
+            <ChevronUp size={18} color="#FAFAFA" />
           </TouchableOpacity>
         </View>
       </TouchableOpacity>
@@ -172,9 +176,9 @@ export default function ActiveWorkoutFloatingBar() {
 const styles = StyleSheet.create({
   floatingContainer: {
     position: 'absolute',
-    left: 14,
-    right: 14,
-    bottom: Platform.OS === 'ios' ? 96 : 74,
+    left: 12,
+    right: 12,
+    bottom: 80,
     zIndex: 9999,
     elevation: 20,
     shadowColor: '#000',
@@ -187,7 +191,7 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     borderWidth: 1.2,
     overflow: 'hidden',
-    paddingHorizontal: 12,
+    paddingHorizontal: 11,
     paddingVertical: 10,
   },
   topAccent: {
@@ -201,7 +205,7 @@ const styles = StyleSheet.create({
   contentRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
   },
   dotContainer: {
     width: 14,

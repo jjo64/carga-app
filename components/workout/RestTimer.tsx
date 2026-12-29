@@ -164,8 +164,8 @@ const styles = StyleSheet.create({
     minWidth: 64,
   },
   btnPrimary: {
-    backgroundColor: theme.colors.primary,
-    borderColor: theme.colors.primary,
+    backgroundColor: theme.colors.actionPrimary,
+    borderColor: theme.colors.actionPrimary,
   },
   btnText: {
     color: theme.colors.text,

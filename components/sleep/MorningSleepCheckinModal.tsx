@@ -232,6 +232,7 @@ function WheelTimePickerModal({
                 snapToInterval={ITEM_HEIGHT}
                 decelerationRate="fast"
                 onMomentumScrollEnd={handleHourScroll}
+                onScrollEndDrag={handleHourScroll}
                 contentContainerStyle={wheelStyles.scrollContent}
               >
                 <View style={{ height: ITEM_HEIGHT * 2 }} />
@@ -270,6 +271,7 @@ function WheelTimePickerModal({
                 snapToInterval={ITEM_HEIGHT}
                 decelerationRate="fast"
                 onMomentumScrollEnd={handleMinuteScroll}
+                onScrollEndDrag={handleMinuteScroll}
                 contentContainerStyle={wheelStyles.scrollContent}
               >
                 <View style={{ height: ITEM_HEIGHT * 2 }} />

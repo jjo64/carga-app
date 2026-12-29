@@ -246,7 +246,7 @@ const styles = StyleSheet.create({
     padding: theme.spacing.xs,
   },
   submitButton: {
-    backgroundColor: theme.colors.primary,
+    backgroundColor: theme.colors.actionPrimary,
     borderRadius: theme.borderRadius.md,
     paddingVertical: 14,
     alignItems: 'center',
@@ -257,9 +257,9 @@ const styles = StyleSheet.create({
     opacity: 0.7,
   },
   submitButtonText: {
-    color: '#000',
+    color: theme.colors.actionPrimaryText,
     fontSize: 16,
-    fontWeight: 'bold',
+    fontWeight: '800',
   },
   footer: {
     flexDirection: 'row',

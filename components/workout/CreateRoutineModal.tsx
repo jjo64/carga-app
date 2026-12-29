@@ -10,6 +10,7 @@ import {
   Platform,
   Alert,
   ActivityIndicator,
+  KeyboardAvoidingView,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
@@ -167,9 +168,11 @@ export default function CreateRoutineModal({
     }
   }, [routineToEdit, visible])
 
-  // Single-day selection logic: toggle on or off (max 1 day)
+  // Multi-day selection logic: toggle dayKey on or off
   const handleSelectDay = (dayKey: string) => {
-    setAssignedDays((prev) => (prev.includes(dayKey) ? [] : [dayKey]))
+    setAssignedDays((prev) =>
+      prev.includes(dayKey) ? prev.filter((d) => d !== dayKey) : [...prev, dayKey]
+    )
   }
 
   const handleAddExercise = (ex: ExerciseDefinition) => {
@@ -302,15 +305,18 @@ export default function CreateRoutineModal({
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <View style={[styles.container, { paddingTop: insets.top }]}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={[styles.container, { paddingTop: insets.top }]}
+      >
         {/* ── Top Header ── */}
         <View style={styles.header}>
-          <View style={styles.headerTitleCol}>
+          <View style={[styles.headerTitleCol, { flex: 1, marginRight: 8 }]}>
             <View style={styles.headerBadge}>
               <Zap size={11} color="#A1A1AA" />
-              <Text style={styles.headerBadgeText}>RUTINAS & ENTRENAMIENTO</Text>
+              <Text style={styles.headerBadgeText} numberOfLines={1}>RUTINAS & ENTRENAMIENTO</Text>
             </View>
-            <Text style={styles.headerTitle}>
+            <Text style={styles.headerTitle} numberOfLines={1}>
               {isEditMode ? 'Editar Rutina' : 'Crear Rutina'}
             </Text>
           </View>
@@ -323,7 +329,7 @@ export default function CreateRoutineModal({
                 activeOpacity={0.8}
               >
                 <Sparkles size={14} color="#FAFAFA" />
-                <Text style={styles.aiHeaderBtnText}>Generar con IA</Text>
+                <Text style={styles.aiHeaderBtnText} numberOfLines={1}>IA</Text>
               </TouchableOpacity>
             )}
 
@@ -348,15 +354,16 @@ export default function CreateRoutineModal({
               placeholderTextColor="#52525B"
               value={name}
               onChangeText={setName}
-              autoFocus={!isEditMode && name.length === 0}
             />
           </View>
 
-          {/* Single Day Selection Card */}
+          {/* Multi-Day Selection Card */}
           <View style={styles.sectionCard}>
             <View style={styles.sectionHeaderRow}>
-              <Text style={styles.sectionLabel}>DÍA ASIGNADO</Text>
-              <Text style={styles.sectionOptionalText}>1 día por rutina</Text>
+              <Text style={styles.sectionLabel}>DÍAS DE ENTRENO</Text>
+              <Text style={styles.sectionOptionalText}>
+                {assignedDays.length === 0 ? 'Opcional' : `${assignedDays.length} ${assignedDays.length === 1 ? 'día' : 'días'}`}
+              </Text>
             </View>
 
             <View style={styles.daysRow}>
@@ -717,7 +724,7 @@ export default function CreateRoutineModal({
             onClose()
           }}
         />
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   )
 }

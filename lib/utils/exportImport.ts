@@ -33,7 +33,7 @@ export async function exportAllAppData(data: {
     const jsonString = JSON.stringify(payload, null, 2)
 
     await Share.share({
-      title: `FitAI_Backup_${new Date().toISOString().split('T')[0]}.json`,
+      title: `Carga_Backup_${new Date().toISOString().split('T')[0]}.json`,
       message: jsonString,
     })
 

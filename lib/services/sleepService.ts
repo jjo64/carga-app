@@ -229,6 +229,11 @@ export async function recordAppActiveTimestamp(): Promise<EstimatedNightSleep | 
       return null
     }
 
+    // Si ya fue descartado hoy, no volver a mostrar automáticamente
+    if (state.dismissedPromptDate === todayStr) {
+      return null
+    }
+
     // Si es de mañana (05:00 a 13:00) y tenemos una interacción nocturna previa
     if (hour >= 5 && hour < 14) {
       if (state.lastNightActiveTimestamp) {
@@ -260,4 +265,19 @@ export async function recordAppActiveTimestamp(): Promise<EstimatedNightSleep | 
   }
 
   return null
+}
+
+/**
+ * Marca el prompt automático de sueño como omitido para el día de hoy
+ */
+export async function dismissSleepPrompt(): Promise<void> {
+  const todayStr = new Date().toISOString().split('T')[0]
+  try {
+    const raw = await AsyncStorage.getItem(STORAGE_KEY_DEVICE_ACTIVITY)
+    const state: DeviceActivityState = raw ? JSON.parse(raw) : {}
+    state.dismissedPromptDate = todayStr
+    await AsyncStorage.setItem(STORAGE_KEY_DEVICE_ACTIVITY, JSON.stringify(state))
+  } catch (err) {
+    console.log('Error dismissing sleep prompt:', err)
+  }
 }
