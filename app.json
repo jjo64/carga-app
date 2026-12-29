@@ -68,6 +68,14 @@
           "cameraPermission": "Permite a Carga usar la cámara para escanear códigos de barras al instante."
         }
       ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 26
+          }
+        }
+      ],
       "react-native-health-connect",
       "expo-font"
     ],
