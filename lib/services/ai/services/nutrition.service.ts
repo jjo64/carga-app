@@ -22,10 +22,12 @@ import {
   simpleHash,
   stableStringify,
 } from '../cache'
-import { optimizeImageForVision } from '../imageOptimizer'
+import { optimizeImageForVision, OptimizedImageResult } from '../imageOptimizer'
 import {
   sanitizeNutritionalLabelValues,
+  sanitizeFoodVisionResult,
   enrichNaturalMealWithOpenFoodFacts,
+  tryParseSimpleFoodsLocally,
 } from '../../nutritionUtils'
 import { formatAthleteProfileContext } from '../athleteContext'
 import {
@@ -35,6 +37,7 @@ import {
   naturalMealParseResultSchema,
   nutritionHealthAuditResultSchema,
   NUTRITION_LABEL_TOOL,
+  FOOD_VISION_TOOL,
 } from '../schemas'
 
 /**
@@ -42,9 +45,10 @@ import {
  * Con Tool Calling, Validación Zod y Sanitización Programática Post-Parse de kJ/kcal.
  */
 export async function scanNutritionLabel(
-  imageUriOrBase64: string
+  imageUriOrBase64: string,
+  preOptimized?: OptimizedImageResult
 ): Promise<AiServiceResponse<NutritionalLabelResult>> {
-  const optimized = await optimizeImageForVision(imageUriOrBase64, 1024, 1024, 0.7)
+  const optimized = preOptimized || (await optimizeImageForVision(imageUriOrBase64, 1024, 1024, 0.7))
 
   const { text, metrics } = await callAnthropicApi({
     modelTier: 'haiku',
@@ -64,7 +68,7 @@ export async function scanNutritionLabel(
           },
           {
             type: 'text',
-            text: 'Transcribe fielmente los valores nutricionales de la columna Por 100g/ml y el tamaño de envase/porción visible. Si no hay lista de ingredientes visible, no inventes ingredientes.',
+            text: 'Transcribe fielmente los valores nutricionales de la columna Por 100g/ml y el tamaño de envase/porción visible. Si hay código de barras legible extrae sus dígitos; si no, barcode: null. Si no hay lista de ingredientes visible, no inventes ingredientes.',
           },
         ],
       },
@@ -87,11 +91,17 @@ export async function scanNutritionLabel(
 
 /**
  * Escáner de Plato de Comida (Claude Haiku 4.5 Vision)
+ * Con Tool Calling forzado, pista opcional del usuario y reconciliación termodinámica Atwater.
  */
 export async function scanMealPlate(
-  imageUriOrBase64: string
+  imageUriOrBase64: string,
+  contextHint?: string,
+  preOptimized?: OptimizedImageResult
 ): Promise<AiServiceResponse<FoodVisionResult>> {
-  const optimized = await optimizeImageForVision(imageUriOrBase64, 1024, 1024, 0.7)
+  const optimized = preOptimized || (await optimizeImageForVision(imageUriOrBase64, 1024, 1024, 0.7))
+  const hintPrompt = contextHint?.trim()
+    ? `\nContexto adicional indicado por el usuario: "${contextHint.trim()}". Tenlo muy en cuenta para aceites ocultos, método de cocción o tipo de producto.`
+    : ''
 
   const { text, metrics } = await callAnthropicApi({
     modelTier: 'haiku',
@@ -111,12 +121,14 @@ export async function scanMealPlate(
           },
           {
             type: 'text',
-            text: 'Identifica los alimentos de este plato, calcula sus gramos y macros.',
+            text: `Identifica los alimentos de este plato, calcula sus gramos reales y macros.${hintPrompt}`,
           },
         ],
       },
     ],
-    temperature: 0.2,
+    tools: [FOOD_VISION_TOOL],
+    toolChoice: { type: 'tool', name: 'parse_food_plate' },
+    temperature: 0.15,
     maxTokens: 2000,
   })
 
@@ -125,18 +137,49 @@ export async function scanMealPlate(
     foodVisionResultSchema,
     metrics.modelUsed
   )
-  return { data: parsed, metrics }
+  const sanitized = sanitizeFoodVisionResult(parsed)
+  return { data: sanitized, metrics }
 }
 
 /**
- * Natural Meal Parser Híbrido (Extracción LLM + Open Food Facts API)
- * Con Caché Desacoplado: cachea solo extracción de entidades del LLM con stableStringify.
+ * Natural Meal Parser Híbrido:
+ * 1. Resolución local instantánea ($0) para descripciones simples de alimentos base.
+ * 2. Extracción LLM con caché local + base curada local + Open Food Facts solo cuando hay marca.
  */
 export async function parseNaturalMeal(
   textDescription: string,
   options?: { skipOffEnrichment?: boolean }
 ): Promise<AiServiceResponse<NaturalMealParseResult>> {
-  const cacheKey = `meal_entities_v2_${simpleHash(stableStringify(textDescription.toLowerCase().trim()))}`
+  // 0. Fast-path local ($0, <5ms) para entradas simples como "150g pollo + 200g arroz cocido"
+  const localItems = tryParseSimpleFoodsLocally(textDescription)
+  if (localItems && localItems.length > 0) {
+    const totalCalories = localItems.reduce((s, it) => s + (it.calories || 0), 0)
+    const totalProtein = Number(localItems.reduce((s, it) => s + (it.protein || 0), 0).toFixed(1))
+    const totalCarbs = Number(localItems.reduce((s, it) => s + (it.carbs || 0), 0).toFixed(1))
+    const totalFat = Number(localItems.reduce((s, it) => s + (it.fat || 0), 0).toFixed(1))
+    return {
+      data: {
+        rawText: textDescription,
+        items: localItems,
+        totalCalories,
+        totalProtein,
+        totalCarbs,
+        totalFat,
+      },
+      metrics: {
+        inputTokens: 0,
+        outputTokens: 0,
+        cacheCreationTokens: 0,
+        cacheReadTokens: 0,
+        estimatedCostUsd: 0,
+        latencyMs: 2,
+        modelUsed: 'local-food-db',
+        fromLocalCache: true,
+      },
+    }
+  }
+
+  const cacheKey = `meal_entities_v3_${simpleHash(stableStringify(textDescription.toLowerCase().trim()))}`
   let rawParsed = await getCachedAiResponse<NaturalMealParseResult>(cacheKey)
   let metrics: AiUsageMetrics
 
@@ -198,7 +241,15 @@ export async function closeMacros(params: {
   availableTimeMinutes?: number
   athleteProfile?: AthleteProfileContext
 }): Promise<AiServiceResponse<MacroCloserResult>> {
-  const cacheKey = `macro_closer_v2_${simpleHash(stableStringify(params))}`
+  const quantizedKeyPayload = {
+    calBucket: Math.round((params.remainingCalories || 0) / 25) * 25,
+    protBucket: Math.round((params.remainingProtein || 0) / 5) * 5,
+    carbBucket: Math.round((params.remainingCarbs || 0) / 5) * 5,
+    fatBucket: Math.round((params.remainingFat || 0) / 3) * 3,
+    diet: params.dietaryPreference || 'Estándar',
+    time: params.availableTimeMinutes || 10,
+  }
+  const cacheKey = `macro_closer_v3_${simpleHash(stableStringify(quantizedKeyPayload))}`
   const cached = await getCachedAiResponse<MacroCloserResult>(cacheKey)
 
   if (cached) {

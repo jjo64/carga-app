@@ -53,6 +53,7 @@ import {
 } from 'lucide-react-native'
 import { useNutrition } from '@/lib/hooks/useNutrition'
 import { useSteps } from '@/lib/hooks/useSteps'
+import { useActiveWorkout } from '@/lib/hooks/useActiveWorkout'
 import { MealType, FoodItemParsed } from '@/types'
 import SmartFoodScannerModal, { ScannerMode } from '@/components/nutrition/SmartFoodScannerModal'
 import NutritionEvolutionModal from '@/components/nutrition/NutritionEvolutionModal'
@@ -62,10 +63,23 @@ import NutritionHeroCard from '@/components/nutrition/NutritionHeroCard'
 import CommonFoodsSelector from '@/components/nutrition/CommonFoodsSelector'
 import { CommonFoodItem } from '@/constants/commonFoodsDatabase'
 import { aiService } from '@/lib/services/ai'
+import { telemetryService } from '@/lib/services/telemetryService'
 import { typography } from '@/constants/typography'
 
 const MEAL_DRAFT_STORAGE_KEY = '@nutrition_active_meal_draft'
+const MEAL_TEMPLATES_STORAGE_KEY = '@carga_meal_templates_v1'
 type ModalTabType = 'ai' | 'basic' | 'frequent' | 'plate'
+
+interface MealTemplate {
+  id: string
+  name: string
+  mealType: MealType
+  items: FoodItemParsed[]
+  calories: number
+  protein: number
+  carbs: number
+  fat: number
+}
 
 const mealLabel: Record<string, string> = {
   breakfast: 'Desayuno',
@@ -175,6 +189,8 @@ export default function NutritionScreen() {
   } = useNutrition()
 
   const { steps, caloriesBurned: stepsCalories } = useSteps()
+  const { activeWorkout } = useActiveWorkout()
+  const hasFloatingBar = Boolean(activeWorkout?.isMinimized)
 
   const [filterType, setFilterType] = useState<MealType | 'all'>('all')
   const [modalVisible, setModalVisible] = useState(false)
@@ -191,9 +207,12 @@ export default function NutritionScreen() {
   const [editingFoodLogTitle, setEditingFoodLogTitle] = useState<string>('')
   const [initialEditingSnapshot, setInitialEditingSnapshot] = useState<string>('')
 
-  // Frequent sub-tab: 'meals' (platos completos) vs 'ingredients' (ingredientes individuales usados)
-  const [frequentSubTab, setFrequentSubTab] = useState<'meals' | 'ingredients'>('meals')
+  // Frequent sub-tab: 'meals' (platos completos) vs 'ingredients' vs 'templates' (plantillas fijas)
+  const [frequentSubTab, setFrequentSubTab] = useState<'meals' | 'ingredients' | 'templates'>('meals')
   const [expandedMealIds, setExpandedMealIds] = useState<Record<string, boolean>>({})
+  const [mealTemplates, setMealTemplates] = useState<MealTemplate[]>([])
+  const [showSaveTemplateBox, setShowSaveTemplateBox] = useState(false)
+  const [templateNameInput, setTemplateNameInput] = useState('')
 
   // Date Picker (Days & Months) Modal State
   const [datePickerVisible, setDatePickerVisible] = useState(false)
@@ -212,6 +231,7 @@ export default function NutritionScreen() {
   const [macroCloserVisible, setMacroCloserVisible] = useState(false)
   const [macroCloserLoading, setMacroCloserLoading] = useState(false)
   const [macroCloserData, setMacroCloserData] = useState<any>(null)
+  const [macroCloserMealType, setMacroCloserMealType] = useState<MealType>('snack')
 
   // PanResponder for drag-down gesture to minimize food modal
   const modalPanY = useRef(new Animated.Value(0)).current
@@ -251,11 +271,14 @@ export default function NutritionScreen() {
     }
   }, [modalVisible])
 
-  // 1. Cargar borrador persistente de AsyncStorage al iniciar
+  // 1. Cargar borrador y plantillas fijas de AsyncStorage al iniciar
   useEffect(() => {
-    const loadDraft = async () => {
+    const loadDraftAndTemplates = async () => {
       try {
-        const saved = await AsyncStorage.getItem(MEAL_DRAFT_STORAGE_KEY)
+        const [saved, savedTemplates] = await Promise.all([
+          AsyncStorage.getItem(MEAL_DRAFT_STORAGE_KEY),
+          AsyncStorage.getItem(MEAL_TEMPLATES_STORAGE_KEY),
+        ])
         if (saved) {
           const parsed = JSON.parse(saved)
           if (parsed.results && Array.isArray(parsed.results) && parsed.results.length > 0) {
@@ -264,12 +287,109 @@ export default function NutritionScreen() {
             if (parsed.foodText) setFoodText(parsed.foodText)
           }
         }
+        if (savedTemplates) {
+          const parsedTpl = JSON.parse(savedTemplates)
+          if (Array.isArray(parsedTpl)) {
+            setMealTemplates(parsedTpl)
+          }
+        }
       } catch (e) {
-        console.warn('Error loading meal draft:', e)
+        console.warn('Error loading meal draft/templates:', e)
       }
     }
-    loadDraft()
+    loadDraftAndTemplates()
   }, [])
+
+  const persistMealTemplates = async (next: MealTemplate[]) => {
+    setMealTemplates(next)
+    try {
+      await AsyncStorage.setItem(MEAL_TEMPLATES_STORAGE_KEY, JSON.stringify(next))
+    } catch {}
+  }
+
+  const handleSaveCurrentAsTemplate = async () => {
+    if (results.length === 0) return
+    const fallbackName = `${mealLabel[modalMealType] || 'Comida'} fijo`
+    const name = templateNameInput.trim() || fallbackName
+    const tpl: MealTemplate = {
+      id: `tpl-${Date.now()}`,
+      name,
+      mealType: modalMealType,
+      items: JSON.parse(JSON.stringify(results)),
+      calories: Math.round(results.reduce((s, r) => s + (r.calories || 0), 0)),
+      protein: Number(results.reduce((s, r) => s + (r.protein_g || 0), 0).toFixed(1)),
+      carbs: Number(results.reduce((s, r) => s + (r.carbs_g || 0), 0).toFixed(1)),
+      fat: Number(results.reduce((s, r) => s + (r.fat_g || 0), 0).toFixed(1)),
+    }
+    await persistMealTemplates([tpl, ...mealTemplates])
+    setTemplateNameInput('')
+    setShowSaveTemplateBox(false)
+    Alert.alert('Plantilla guardada', `"${name}" quedó lista en Tupper → Plantillas para registrarla en 1 toque.`)
+  }
+
+  const handleLoadTemplate = (tpl: MealTemplate) => {
+    setEditingFoodLogId(null)
+    setEditingFoodLogTitle('')
+    setResults((prev) => [...prev, ...JSON.parse(JSON.stringify(tpl.items))])
+    setModalMealType(tpl.mealType)
+    setModalTab('plate')
+    setModalVisible(true)
+  }
+
+  const handleLogTemplateOneTap = async (tpl: MealTemplate) => {
+    await logFood({
+      mealType: tpl.mealType,
+      rawInput: tpl.name,
+      foodsParsed: JSON.parse(JSON.stringify(tpl.items)),
+      calories: tpl.calories,
+      proteinG: tpl.protein,
+      carbsG: tpl.carbs,
+      fatG: tpl.fat,
+    })
+    telemetryService
+      .trackEvent({
+        eventType: 'action_completed',
+        screenName: 'nutrition',
+        featureName: 'nutrition_template_1tap',
+        metadata: { templateName: tpl.name, calories: tpl.calories },
+      })
+      .catch(() => {})
+    setModalVisible(false)
+    Alert.alert('Registrada', `"${tpl.name}" se añadió a ${mealLabel[tpl.mealType] || 'tu día'}.`)
+  }
+
+  const handleDeleteTemplate = async (id: string) => {
+    await persistMealTemplates(mealTemplates.filter((t) => t.id !== id))
+  }
+
+  const handleQuickAddPlateBooster = (booster: {
+    name: string
+    grams: number
+    calories: number
+    protein: number
+    carbs: number
+    fat: number
+  }) => {
+    setResults((prev) => [
+      ...prev,
+      {
+        name: booster.name,
+        quantity_g: booster.grams,
+        unit_or_portion: `${booster.grams}g`,
+        calories: booster.calories,
+        protein_g: booster.protein,
+        carbs_g: booster.carbs,
+        fat_g: booster.fat,
+        confidence: 'high',
+      },
+    ])
+  }
+
+  const handleCopyMealToToday = async (log: any) => {
+    const todayStr = new Date().toISOString().split('T')[0]
+    await copyFoodLog(log, todayStr, log.meal_type || 'lunch')
+    Alert.alert('Copiada a hoy', `La comida se copió al registro de hoy (${mealLabel[log.meal_type] || 'Comida'}).`)
+  }
 
   // 2. Guardar borrador en AsyncStorage cuando cambie el plato (solo para nuevas comidas, no al editar)
   useEffect(() => {
@@ -336,12 +456,17 @@ export default function NutritionScreen() {
     const ratio = quantityG / 100
     const newItem: FoodItemParsed = {
       name: food.name,
+      brand: food.brand || null,
       quantity_g: quantityG,
       unit_or_portion: food.defaultServingName,
       calories: Math.round(food.calories * ratio),
       protein_g: Number((food.protein * ratio).toFixed(1)),
       carbs_g: Number((food.carbs * ratio).toFixed(1)),
       fat_g: Number((food.fat * ratio).toFixed(1)),
+      fiber_g: typeof food.fiber === 'number' ? Number((food.fiber * ratio).toFixed(1)) : undefined,
+      sugars_g: typeof food.sugars === 'number' ? Number((food.sugars * ratio).toFixed(1)) : undefined,
+      saturated_fat_g: typeof food.saturatedFat === 'number' ? Number((food.saturatedFat * ratio).toFixed(1)) : undefined,
+      sodium_mg: typeof food.sodiumMg === 'number' ? Math.round(food.sodiumMg * ratio) : undefined,
       confidence: 'high',
     }
 
@@ -361,6 +486,10 @@ export default function NutritionScreen() {
           protein_g: Number((food.protein * nextRatio).toFixed(1)),
           carbs_g: Number((food.carbs * nextRatio).toFixed(1)),
           fat_g: Number((food.fat * nextRatio).toFixed(1)),
+          fiber_g: typeof food.fiber === 'number' ? Number((food.fiber * nextRatio).toFixed(1)) : curr.fiber_g,
+          sugars_g: typeof food.sugars === 'number' ? Number((food.sugars * nextRatio).toFixed(1)) : curr.sugars_g,
+          saturated_fat_g: typeof food.saturatedFat === 'number' ? Number((food.saturatedFat * nextRatio).toFixed(1)) : curr.saturated_fat_g,
+          sodium_mg: typeof food.sodiumMg === 'number' ? Math.round(food.sodiumMg * nextRatio) : curr.sodium_mg,
         }
         return updated
       }
@@ -388,6 +517,10 @@ export default function NutritionScreen() {
         protein_g: Number((curr.protein_g * ratio).toFixed(1)),
         carbs_g: Number((curr.carbs_g * ratio).toFixed(1)),
         fat_g: Number((curr.fat_g * ratio).toFixed(1)),
+        fiber_g: typeof curr.fiber_g === 'number' ? Number((curr.fiber_g * ratio).toFixed(1)) : undefined,
+        sugars_g: typeof curr.sugars_g === 'number' ? Number((curr.sugars_g * ratio).toFixed(1)) : undefined,
+        saturated_fat_g: typeof curr.saturated_fat_g === 'number' ? Number((curr.saturated_fat_g * ratio).toFixed(1)) : undefined,
+        sodium_mg: typeof curr.sodium_mg === 'number' ? Math.round(curr.sodium_mg * ratio) : undefined,
       }
       return updated
     })
@@ -423,6 +556,14 @@ export default function NutritionScreen() {
         remainingFat,
       })
       setMacroCloserData(data)
+      telemetryService
+        .trackEvent({
+          eventType: 'action_completed',
+          screenName: 'nutrition',
+          featureName: 'nutrition_macro_closer',
+          metadata: { remainingCalories },
+        })
+        .catch(() => {})
     } catch (err) {
       console.warn('Error closing macros:', err)
     } finally {
@@ -450,6 +591,14 @@ export default function NutritionScreen() {
       setAnalysisState('idle')
       setFoodText('')
       setModalTab('plate')
+      telemetryService
+        .trackEvent({
+          eventType: 'action_completed',
+          screenName: 'nutrition',
+          featureName: 'nutrition_ai_text',
+          metadata: { itemsCount: parsedFoods.length },
+        })
+        .catch(() => {})
     } catch (err: any) {
       console.warn('[Nutrition] Fallback parsing food text:', err)
       const parsed = parseFoodText(foodText)
@@ -457,6 +606,14 @@ export default function NutritionScreen() {
       setAnalysisState('idle')
       setFoodText('')
       setModalTab('plate')
+      telemetryService
+        .trackEvent({
+          eventType: 'action_completed',
+          screenName: 'nutrition',
+          featureName: 'nutrition_local_text_fallback',
+          metadata: { itemsCount: parsed.length },
+        })
+        .catch(() => {})
     }
   }
 
@@ -494,6 +651,19 @@ export default function NutritionScreen() {
         fatG: totalF,
       })
     }
+
+    telemetryService
+      .trackEvent({
+        eventType: 'action_completed',
+        screenName: 'nutrition',
+        featureName: editingFoodLogId ? 'nutrition_edit_meal' : 'nutrition_log_meal',
+        metadata: {
+          mealType: modalMealType,
+          itemsCount: results.length,
+          calories: Math.round(totalC),
+        },
+      })
+      .catch(() => {})
 
     setSaving(false)
     setResults([])
@@ -725,7 +895,7 @@ export default function NutritionScreen() {
           styles.content,
           {
             paddingTop: insets.top + 8,
-            paddingBottom: insets.bottom + 100,
+            paddingBottom: insets.bottom + (hasFloatingBar ? 156 : 108),
           },
         ]}
         showsVerticalScrollIndicator={false}
@@ -886,9 +1056,12 @@ export default function NutritionScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* 3. Sección AI (Imagen 2: "Ai" + Píldoras brillantes violeta) */}
+        {/* 3. Sección AI */}
         <View style={styles.aiSectionCard}>
-          <Text style={styles.aiSectionTitle}>Ai</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Sparkles size={15} color="#A78BFA" />
+            <Text style={styles.aiSectionTitle}>Herramientas IA</Text>
+          </View>
           <View style={styles.aiPillsRow}>
             <TouchableOpacity
               style={styles.aiGlowingPill}
@@ -969,8 +1142,19 @@ export default function NutritionScreen() {
                       </View>
                     </View>
 
-                    {/* Actions: Edit, Repeat, Delete */}
+                    {/* Actions: Copy to Today, Edit, Repeat, Delete */}
                     <View style={styles.mealCardHeaderRight}>
+                      {!isToday && (
+                        <TouchableOpacity
+                          style={styles.copyToTodayPill}
+                          onPress={() => handleCopyMealToToday(log)}
+                          activeOpacity={0.75}
+                        >
+                          <Copy size={11} color="#38BDF8" />
+                          <Text style={styles.copyToTodayText}>Hoy</Text>
+                        </TouchableOpacity>
+                      )}
+
                       <TouchableOpacity
                         style={styles.mealActionIconBtn}
                         onPress={() => handleEditMeal(log)}
@@ -989,7 +1173,22 @@ export default function NutritionScreen() {
 
                       <TouchableOpacity
                         style={[styles.mealActionIconBtn, { backgroundColor: 'rgba(239, 68, 68, 0.1)' }]}
-                        onPress={() => deleteFoodLog(log.id)}
+                        onPress={() => {
+                          if (Platform.OS === 'web') {
+                            if (typeof window !== 'undefined' && window.confirm('¿Eliminar esta comida del registro?')) {
+                              deleteFoodLog(log.id)
+                            }
+                            return
+                          }
+                          Alert.alert(
+                            'Eliminar comida',
+                            `¿Deseas eliminar "${mealLabel[type] || 'esta comida'}" del registro?`,
+                            [
+                              { text: 'Cancelar', style: 'cancel' },
+                              { text: 'Eliminar', style: 'destructive', onPress: () => deleteFoodLog(log.id) },
+                            ]
+                          )
+                        }}
                         activeOpacity={0.7}
                       >
                         <Trash2 size={14} color="#EF4444" />
@@ -1032,9 +1231,16 @@ export default function NutritionScreen() {
         </View>
       </ScrollView>
 
-      {/* Floating Action Button (+) matching Image 2 */}
+      {/* Floating Action Button (+) */}
       <TouchableOpacity
-        style={styles.fabSquareBtn}
+        style={[
+          styles.fabSquareBtn,
+          {
+            bottom:
+              (hasFloatingBar ? 88 : 18) +
+              (results.length > 0 && !modalVisible && !editingFoodLogId ? 74 : 0),
+          },
+        ]}
         onPress={() => setModalVisible(true)}
         activeOpacity={0.85}
       >
@@ -1085,7 +1291,7 @@ export default function NutritionScreen() {
         onRequestClose={handleMinimizeModal}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           style={styles.modalOverlay}
         >
           <Animated.View
@@ -1106,7 +1312,7 @@ export default function NutritionScreen() {
             <View style={styles.modalHeader}>
               <View style={{ flex: 1, marginRight: 8 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <Text style={styles.modalTitle}>
+                  <Text style={styles.modalTitle} numberOfLines={1}>
                     {editingFoodLogId
                       ? `Editar ${mealLabel[modalMealType]}`
                       : modalTab === 'basic'
@@ -1165,14 +1371,15 @@ export default function NutritionScreen() {
                 onPress={() => setModalTab('ai')}
                 activeOpacity={0.8}
               >
-                <Sparkles size={12} color={modalTab === 'ai' ? '#FAFAFA' : '#71717A'} />
+                <Sparkles size={11} color={modalTab === 'ai' ? '#FAFAFA' : '#71717A'} />
                 <Text
                   style={[
                     styles.modalSubTabTitle,
                     modalTab === 'ai' && styles.modalSubTabTitleActive,
                   ]}
+                  numberOfLines={1}
                 >
-                  IA & Visión
+                  IA
                 </Text>
               </TouchableOpacity>
 
@@ -1181,12 +1388,13 @@ export default function NutritionScreen() {
                 onPress={() => setModalTab('basic')}
                 activeOpacity={0.8}
               >
-                <Apple size={12} color={modalTab === 'basic' ? '#FAFAFA' : '#71717A'} />
+                <Apple size={11} color={modalTab === 'basic' ? '#FAFAFA' : '#71717A'} />
                 <Text
                   style={[
                     styles.modalSubTabTitle,
                     modalTab === 'basic' && styles.modalSubTabTitleActive,
                   ]}
+                  numberOfLines={1}
                 >
                   Básicos
                 </Text>
@@ -1197,12 +1405,13 @@ export default function NutritionScreen() {
                 onPress={() => setModalTab('frequent')}
                 activeOpacity={0.8}
               >
-                <Utensils size={12} color={modalTab === 'frequent' ? '#FAFAFA' : '#71717A'} />
+                <Utensils size={11} color={modalTab === 'frequent' ? '#FAFAFA' : '#71717A'} />
                 <Text
                   style={[
                     styles.modalSubTabTitle,
                     modalTab === 'frequent' && styles.modalSubTabTitleActive,
                   ]}
+                  numberOfLines={1}
                 >
                   Tupper ({frequentMeals.length})
                 </Text>
@@ -1223,6 +1432,7 @@ export default function NutritionScreen() {
                     modalTab === 'plate' && styles.modalSubTabTitleActive,
                     modalTab !== 'plate' && results.length > 0 && { color: '#38BDF8', fontWeight: '900' },
                   ]}
+                  numberOfLines={1}
                 >
                   Plato ({results.length})
                 </Text>
@@ -1256,28 +1466,37 @@ export default function NutritionScreen() {
                   })}
                 </View>
 
-                {/* 2. Campo de Entrada de Texto con Micrófono */}
+                {/* 2. Campo de Entrada de Texto con Ejemplos Rápidos */}
                 <View style={styles.aiInputBox}>
                   <TextInput
                     style={styles.aiInputField}
-                    placeholder="Describe tu comida o ingredientes..."
+                    placeholder="Describe tu comida o ingredientes (ej. 150g pollo con arroz)..."
                     placeholderTextColor="#71717A"
                     value={foodText}
                     onChangeText={setFoodText}
                     multiline
                     textAlignVertical="top"
                   />
-                  <TouchableOpacity
-                    style={styles.micIconBox}
-                    activeOpacity={0.7}
-                    onPress={() => {
-                      if (!foodText.trim()) {
-                        setFoodText('1 plato de arroz con pechuga de pollo y verduras')
-                      }
-                    }}
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.quickExamplesRow}
                   >
-                    <Mic size={22} color="#FFFFFF" strokeWidth={1.8} />
-                  </TouchableOpacity>
+                    {[
+                      '150g pollo + 200g arroz',
+                      '2 huevos + 2 tostadas',
+                      'Yogur griego + 30g nueces',
+                    ].map((ex) => (
+                      <TouchableOpacity
+                        key={ex}
+                        style={styles.quickExampleChip}
+                        activeOpacity={0.75}
+                        onPress={() => setFoodText(ex)}
+                      >
+                        <Text style={styles.quickExampleChipText}>{ex}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
                 </View>
 
                 {/* 3. Tres Tarjetas de Captura con IA y Borde Violeta Neón */}
@@ -1321,7 +1540,7 @@ export default function NutritionScreen() {
                     activeOpacity={0.8}
                   >
                     <Apple size={14} color="#A1A1AA" />
-                    <Text style={styles.modalExtraNavText}>🍎 Alimentos Básicos</Text>
+                    <Text style={styles.modalExtraNavText}>Alimentos Básicos</Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity
@@ -1330,7 +1549,7 @@ export default function NutritionScreen() {
                     activeOpacity={0.8}
                   >
                     <Utensils size={14} color="#A1A1AA" />
-                    <Text style={styles.modalExtraNavText}>🍱 Tupper ({frequentMeals.length})</Text>
+                    <Text style={styles.modalExtraNavText}>Tupper ({frequentMeals.length})</Text>
                   </TouchableOpacity>
                 </View>
 
@@ -1389,8 +1608,25 @@ export default function NutritionScreen() {
                 showsVerticalScrollIndicator={true}
                 keyboardShouldPersistTaps="handled"
               >
-                {/* Sub-selector: Comidas Completas vs Ingredientes Usados */}
+                {/* Sub-selector: Plantillas vs Comidas vs Ingredientes */}
                 <View style={styles.frequentSubSelectorRow}>
+                  <TouchableOpacity
+                    style={[styles.frequentSubPill, frequentSubTab === 'templates' && styles.frequentSubPillActive]}
+                    onPress={() => setFrequentSubTab('templates')}
+                    activeOpacity={0.8}
+                  >
+                    <Text
+                      style={[
+                        styles.frequentSubPillText,
+                        frequentSubTab === 'templates' && styles.frequentSubPillTextActive,
+                      ]}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                    >
+                      Plantillas ({mealTemplates.length})
+                    </Text>
+                  </TouchableOpacity>
+
                   <TouchableOpacity
                     style={[styles.frequentSubPill, frequentSubTab === 'meals' && styles.frequentSubPillActive]}
                     onPress={() => setFrequentSubTab('meals')}
@@ -1401,8 +1637,10 @@ export default function NutritionScreen() {
                         styles.frequentSubPillText,
                         frequentSubTab === 'meals' && styles.frequentSubPillTextActive,
                       ]}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
                     >
-                      🍱 Comidas ({frequentMeals.length})
+                      Comidas ({frequentMeals.length})
                     </Text>
                   </TouchableOpacity>
 
@@ -1416,11 +1654,75 @@ export default function NutritionScreen() {
                         styles.frequentSubPillText,
                         frequentSubTab === 'ingredients' && styles.frequentSubPillTextActive,
                       ]}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
                     >
-                      🥗 Ingredientes ({frequentIngredients.length})
+                      Ingredientes ({frequentIngredients.length})
                     </Text>
                   </TouchableOpacity>
                 </View>
+
+                {/* Sub-tab 0: Plantillas Fijas Guardadas (1-Tap) */}
+                {frequentSubTab === 'templates' && (
+                  <>
+                    <Text style={styles.frequentSectionTitle}>
+                      Tus comidas fijas (desayunos, post-entrenos, tuppers) para registrar en 1 toque:
+                    </Text>
+                    {mealTemplates.length === 0 ? (
+                      <View style={styles.emptyBox}>
+                        <Layers size={28} color="rgba(255,255,255,0.25)" />
+                        <Text style={styles.emptyText}>
+                          Aún no tienes plantillas. Arma un plato en "Mi Plato" y toca "Guardar como plantilla".
+                        </Text>
+                      </View>
+                    ) : (
+                      mealTemplates.map((tpl) => (
+                        <View key={tpl.id} style={styles.frequentMealWrapper}>
+                          <View style={styles.frequentCard}>
+                            <View style={{ flex: 1, marginRight: 8 }}>
+                              <Text style={styles.frequentCardTitle} numberOfLines={1}>
+                                {tpl.name}
+                              </Text>
+                              <Text style={styles.frequentCardSub} numberOfLines={1}>
+                                {mealLabel[tpl.mealType] || 'Comida'} · {tpl.items.length} alim. · {tpl.calories} kcal
+                              </Text>
+                              <Text style={styles.frequentIngredientCardMacros}>
+                                P: {tpl.protein}g · C: {tpl.carbs}g · G: {tpl.fat}g
+                              </Text>
+                            </View>
+
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                              <TouchableOpacity
+                                style={styles.templateOneTapBtn}
+                                onPress={() => handleLogTemplateOneTap(tpl)}
+                                activeOpacity={0.8}
+                              >
+                                <Zap size={12} color="#09090B" />
+                                <Text style={styles.templateOneTapText}>1-Tap</Text>
+                              </TouchableOpacity>
+
+                              <TouchableOpacity
+                                style={styles.frequentLoadBadge}
+                                onPress={() => handleLoadTemplate(tpl)}
+                                activeOpacity={0.8}
+                              >
+                                <Text style={styles.frequentLoadBadgeText}>Editar</Text>
+                              </TouchableOpacity>
+
+                              <TouchableOpacity
+                                style={{ padding: 6 }}
+                                onPress={() => handleDeleteTemplate(tpl.id)}
+                                activeOpacity={0.7}
+                              >
+                                <Trash2 size={14} color="#EF4444" />
+                              </TouchableOpacity>
+                            </View>
+                          </View>
+                        </View>
+                      ))
+                    )}
+                  </>
+                )}
 
                 {/* Sub-tab 1: Comidas Completas (con opción de desglose en acordeón) */}
                 {frequentSubTab === 'meals' && (
@@ -1641,6 +1943,29 @@ export default function NutritionScreen() {
                       ))}
                     </View>
 
+                    {/* Ajustes rápidos de cocción y boosters (aceite, huevo, whey) */}
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={styles.plateBoostersRow}
+                    >
+                      {[
+                        { label: '+1 cda AOVE', name: 'Aceite de Oliva Virgen Extra', grams: 10, calories: 90, protein: 0, carbs: 0, fat: 10 },
+                        { label: '+1 cdita AOVE', name: 'Aceite de Oliva (1 cdita)', grams: 5, calories: 45, protein: 0, carbs: 0, fat: 5 },
+                        { label: '+1 Huevo', name: 'Huevo Entero', grams: 60, calories: 88, protein: 7.6, carbs: 0.5, fat: 6.1 },
+                        { label: '+1 Scoop Whey', name: 'Proteína Whey', grams: 30, calories: 114, protein: 24.6, carbs: 1.5, fat: 0.9 },
+                      ].map((b) => (
+                        <TouchableOpacity
+                          key={b.label}
+                          style={styles.plateBoosterChip}
+                          onPress={() => handleQuickAddPlateBooster(b)}
+                          activeOpacity={0.75}
+                        >
+                          <Text style={styles.plateBoosterChipText}>{b.label}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </ScrollView>
+
                     {/* Quick Add More Foods Buttons */}
                     <View style={styles.addMoreOptionsRow}>
                       <TouchableOpacity
@@ -1703,6 +2028,45 @@ export default function NutritionScreen() {
                       )}
                     </TouchableOpacity>
 
+                    {/* Guardar como plantilla fija (1-tap) */}
+                    {!editingFoodLogId && (
+                      showSaveTemplateBox ? (
+                        <View style={styles.saveTemplateInlineRow}>
+                          <TextInput
+                            style={styles.saveTemplateInput}
+                            placeholder={`Nombre (ej. ${mealLabel[modalMealType] || 'Comida'} fijo)`}
+                            placeholderTextColor="#71717A"
+                            value={templateNameInput}
+                            onChangeText={setTemplateNameInput}
+                            returnKeyType="done"
+                            onSubmitEditing={handleSaveCurrentAsTemplate}
+                          />
+                          <TouchableOpacity
+                            style={styles.saveTemplateConfirmBtn}
+                            onPress={handleSaveCurrentAsTemplate}
+                            activeOpacity={0.85}
+                          >
+                            <Text style={styles.saveTemplateConfirmText}>Guardar</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            onPress={() => setShowSaveTemplateBox(false)}
+                            style={{ padding: 6 }}
+                          >
+                            <X size={16} color="#A1A1AA" />
+                          </TouchableOpacity>
+                        </View>
+                      ) : (
+                        <TouchableOpacity
+                          style={styles.saveTemplateTriggerBtn}
+                          onPress={() => setShowSaveTemplateBox(true)}
+                          activeOpacity={0.8}
+                        >
+                          <Layers size={14} color="#A78BFA" />
+                          <Text style={styles.saveTemplateTriggerText}>Guardar como plantilla fija (1-Tap)</Text>
+                        </TouchableOpacity>
+                      )
+                    )}
+
                     {/* Discard Meal Action */}
                     <TouchableOpacity
                       style={styles.plateDiscardMealBtn}
@@ -1743,7 +2107,7 @@ export default function NutritionScreen() {
 
       {/* ── Persistent Floating Draft Dock (Minimizable Meal Bar) ── */}
       {results.length > 0 && !modalVisible && !editingFoodLogId && (
-        <View style={styles.floatingDraftDock}>
+        <View style={[styles.floatingDraftDock, { bottom: hasFloatingBar ? 88 : 18 }]}>
           <View style={styles.floatingDraftTouch}>
             <TouchableOpacity
               style={styles.floatingDraftInfoArea}
@@ -1762,12 +2126,12 @@ export default function NutritionScreen() {
 
               <View style={styles.floatingDraftInfo}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <Text style={styles.floatingDraftTitle}>
+                  <Text style={styles.floatingDraftTitle} numberOfLines={1}>
                     {mealLabel[modalMealType]} ({results.length} {results.length === 1 ? 'alimento' : 'alimentos'})
                   </Text>
                   <View style={styles.liveDraftIndicator} />
                 </View>
-                <Text style={styles.floatingDraftMacros}>
+                <Text style={styles.floatingDraftMacros} numberOfLines={1}>
                   {results.reduce((s, r) => s + r.calories, 0)} kcal · P:{Math.round(results.reduce((s, r) => s + r.protein_g, 0))}g · C:{Math.round(results.reduce((s, r) => s + r.carbs_g, 0))}g · G:{Math.round(results.reduce((s, r) => s + r.fat_g, 0))}g
                 </Text>
               </View>
@@ -1783,7 +2147,7 @@ export default function NutritionScreen() {
                 activeOpacity={0.8}
                 hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
               >
-                <Text style={styles.floatingDraftOpenText}>Ver plato ↗</Text>
+                <Text style={styles.floatingDraftOpenText}>Ver plato</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -1807,14 +2171,14 @@ export default function NutritionScreen() {
         onRequestClose={() => setMacroCloserVisible(false)}
       >
         <View style={styles.macroCloserOverlay}>
-          <View style={styles.macroCloserSheet}>
+          <View style={[styles.macroCloserSheet, { paddingBottom: Math.max(insets.bottom, 20) }]}>
             <View style={styles.macroCloserHeader}>
-              <View>
+              <View style={{ flex: 1, marginRight: 10 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-                  <Sparkles size={14} color="#38BDF8" />
+                  <Sparkles size={14} color="#A78BFA" />
                   <Text style={styles.macroCloserBadge}>CIERRA TUS MACROS</Text>
                 </View>
-                <Text style={styles.macroCloserTitle}>Recetas Rápidas para Cuadrar</Text>
+                <Text style={styles.macroCloserTitle} numberOfLines={1}>Recetas Rápidas para Cuadrar</Text>
               </View>
               <TouchableOpacity onPress={() => setMacroCloserVisible(false)} style={styles.closeBtn}>
                 <X size={18} color="rgba(255,255,255,0.6)" />
@@ -1830,6 +2194,25 @@ export default function NutritionScreen() {
               </View>
             ) : macroCloserData ? (
               <ScrollView style={styles.macroCloserBody} showsVerticalScrollIndicator={false}>
+                {/* Selector de comida destino */}
+                <View style={[styles.mealCapsuleRow, { marginBottom: 12 }]}>
+                  {(['breakfast', 'lunch', 'dinner', 'snack'] as MealType[]).map((t) => {
+                    const active = macroCloserMealType === t
+                    return (
+                      <TouchableOpacity
+                        key={t}
+                        onPress={() => setMacroCloserMealType(t)}
+                        style={[styles.mealCapsulePill, active && styles.mealCapsulePillActive]}
+                        activeOpacity={0.8}
+                      >
+                        <Text style={[styles.mealCapsuleText, active && styles.mealCapsuleTextActive]} numberOfLines={1} adjustsFontSizeToFit>
+                          {mealLabel[t]}
+                        </Text>
+                      </TouchableOpacity>
+                    )
+                  })}
+                </View>
+
                 {/* Targets Restantes */}
                 <View style={styles.remainingCard}>
                   <Text style={styles.remainingCardTitle}>Te faltan para tu meta:</Text>
@@ -1912,7 +2295,7 @@ export default function NutritionScreen() {
                         }))
 
                         await logFood({
-                          mealType: 'snack',
+                          mealType: macroCloserMealType,
                           rawInput: sug.name,
                           foodsParsed: parsedFoods,
                           calories: sug.macros?.calories || 0,
@@ -1923,8 +2306,8 @@ export default function NutritionScreen() {
                         setMacroCloserVisible(false)
                       }}
                     >
-                      <Check size={16} color="#0F172A" />
-                      <Text style={styles.addRecipeBtnText}>Registrar como Snack</Text>
+                      <Check size={16} color="#09090B" />
+                      <Text style={styles.addRecipeBtnText}>Registrar como {mealLabel[macroCloserMealType]}</Text>
                     </TouchableOpacity>
                   </View>
                 ))}
@@ -2425,27 +2808,33 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#27272A',
     padding: 16,
-    minHeight: 140,
-    position: 'relative',
+    minHeight: 130,
     marginBottom: 14,
+    gap: 10,
   },
   aiInputField: {
     color: '#FAFAFA',
     fontSize: 15,
     lineHeight: 22,
-    minHeight: 75,
-    paddingBottom: 28,
+    minHeight: 68,
   },
-  micIconBox: {
-    position: 'absolute',
-    bottom: 12,
-    right: 14,
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    alignItems: 'center',
-    justifyContent: 'center',
+  quickExamplesRow: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingTop: 4,
+  },
+  quickExampleChip: {
+    backgroundColor: '#27272A',
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderWidth: 1,
+    borderColor: '#3F3F46',
+  },
+  quickExampleChipText: {
+    color: '#D4D4D8',
+    fontSize: 11.5,
+    fontWeight: '600',
   },
   visionCardsRow: {
     flexDirection: 'row',
@@ -2812,7 +3201,11 @@ const styles = StyleSheet.create({
   },
   modalSubTab: {
     flex: 1,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 3,
     paddingVertical: 8,
+    paddingHorizontal: 4,
     alignItems: 'center',
     borderRadius: 10,
   },
@@ -2821,7 +3214,7 @@ const styles = StyleSheet.create({
   },
   modalSubTabTitle: {
     color: 'rgba(255,255,255,0.6)',
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '700',
   },
   modalSubTabTitleActive: {
@@ -3106,13 +3499,13 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   macroCloserSheet: {
-    backgroundColor: '#090D16',
+    backgroundColor: '#121215',
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     maxHeight: '88%',
     paddingBottom: Platform.OS === 'ios' ? 40 : 20,
     borderWidth: 1,
-    borderColor: '#1E293B',
+    borderColor: '#27272A',
   },
   macroCloserHeader: {
     flexDirection: 'row',
@@ -3122,16 +3515,16 @@ const styles = StyleSheet.create({
     paddingTop: 20,
     paddingBottom: 14,
     borderBottomWidth: 1,
-    borderBottomColor: '#1E293B',
+    borderBottomColor: '#27272A',
   },
   macroCloserBadge: {
-    color: '#38BDF8',
+    color: '#A78BFA',
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 0.8,
   },
   macroCloserTitle: {
-    color: '#F8FAFC',
+    color: '#FAFAFA',
     fontSize: 17,
     fontWeight: '700',
   },
@@ -3140,7 +3533,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   macroCloserLoadingText: {
-    color: '#94A3B8',
+    color: '#A1A1AA',
     fontSize: 13,
     marginTop: 12,
   },
@@ -3148,15 +3541,15 @@ const styles = StyleSheet.create({
     padding: 20,
   },
   remainingCard: {
-    backgroundColor: '#0F172A',
+    backgroundColor: '#18181B',
     borderRadius: 16,
     padding: 16,
     marginBottom: 16,
     borderWidth: 1,
-    borderColor: '#1E293B',
+    borderColor: '#27272A',
   },
   remainingCardTitle: {
-    color: '#94A3B8',
+    color: '#A1A1AA',
     fontSize: 12,
     fontWeight: '700',
     marginBottom: 10,
@@ -3167,28 +3560,28 @@ const styles = StyleSheet.create({
   },
   remainingBox: {
     flex: 1,
-    backgroundColor: '#1E293B',
+    backgroundColor: '#27272A',
     paddingVertical: 8,
     borderRadius: 10,
     alignItems: 'center',
   },
   remainingVal: {
-    color: '#F8FAFC',
+    color: '#FAFAFA',
     fontSize: 15,
     fontWeight: '800',
   },
   remainingLabel: {
-    color: '#94A3B8',
+    color: '#A1A1AA',
     fontSize: 10,
     marginTop: 2,
   },
   suggestionCard: {
-    backgroundColor: '#0F172A',
+    backgroundColor: '#18181B',
     borderRadius: 16,
     padding: 16,
     marginBottom: 14,
     borderWidth: 1,
-    borderColor: '#1E293B',
+    borderColor: '#27272A',
   },
   suggestionHeader: {
     flexDirection: 'row',
@@ -3197,7 +3590,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   suggestionName: {
-    color: '#F8FAFC',
+    color: '#FAFAFA',
     fontSize: 15,
     fontWeight: '700',
     flex: 1,
@@ -3206,7 +3599,7 @@ const styles = StyleSheet.create({
     color: '#38BDF8',
     fontSize: 11,
     fontWeight: '700',
-    backgroundColor: '#0B2238',
+    backgroundColor: 'rgba(56, 189, 248, 0.12)',
     paddingVertical: 3,
     paddingHorizontal: 8,
     borderRadius: 6,
@@ -3215,12 +3608,12 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   ingredientItemText: {
-    color: '#94A3B8',
+    color: '#A1A1AA',
     fontSize: 12,
     lineHeight: 18,
   },
   instructionText: {
-    color: '#CBD5E1',
+    color: '#D4D4D8',
     fontSize: 12,
     lineHeight: 17,
     fontStyle: 'italic',
@@ -3257,17 +3650,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    backgroundColor: '#38BDF8',
-    paddingVertical: 10,
-    borderRadius: 10,
+    backgroundColor: '#FAFAFA',
+    paddingVertical: 11,
+    borderRadius: 12,
   },
   addRecipeBtnText: {
-    color: '#0F172A',
+    color: '#09090B',
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   macroCloserTip: {
-    color: '#94A3B8',
+    color: '#A1A1AA',
     fontSize: 12,
     textAlign: 'center',
     marginTop: 4,
@@ -3493,14 +3886,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#38BDF8',
+    backgroundColor: '#FAFAFA',
     borderRadius: 14,
     paddingHorizontal: 14,
     paddingVertical: 10,
     marginTop: 10,
   },
   plateQuickStickyText: {
-    color: '#080C14',
+    color: '#09090B',
     fontSize: 12.5,
     fontWeight: '800',
   },
@@ -3510,22 +3903,22 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   plateQuickStickyActionText: {
-    color: '#080C14',
+    color: '#09090B',
     fontSize: 12,
     fontWeight: '900',
   },
   floatingDraftDock: {
     position: 'absolute',
-    bottom: Platform.OS === 'ios' ? 84 : 70,
+    bottom: 18,
     left: 14,
     right: 14,
-    backgroundColor: '#0E131F',
+    backgroundColor: '#18181B',
     borderRadius: 18,
-    borderWidth: 1.5,
-    borderColor: 'rgba(56, 189, 248, 0.4)',
-    shadowColor: '#38BDF8',
-    shadowOpacity: 0.25,
-    shadowRadius: 10,
+    borderWidth: 1,
+    borderColor: '#3F3F46',
+    shadowColor: '#000',
+    shadowOpacity: 0.45,
+    shadowRadius: 12,
     elevation: 8,
     zIndex: 99,
   },
@@ -3546,7 +3939,7 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 10,
-    backgroundColor: 'rgba(56, 189, 248, 0.15)',
+    backgroundColor: 'rgba(56, 189, 248, 0.12)',
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
@@ -3563,7 +3956,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   floatingDraftBadgeText: {
-    color: '#0A0C14',
+    color: '#09090B',
     fontSize: 10,
     fontWeight: '900',
   },
@@ -3571,7 +3964,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   floatingDraftTitle: {
-    color: '#FFFFFF',
+    color: '#FAFAFA',
     fontSize: 13,
     fontWeight: '800',
   },
@@ -3582,7 +3975,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#10B981',
   },
   floatingDraftMacros: {
-    color: 'rgba(255,255,255,0.45)',
+    color: '#A1A1AA',
     fontSize: 11,
     marginTop: 2,
     fontWeight: '600',
@@ -3593,13 +3986,13 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   floatingDraftOpenBtn: {
-    backgroundColor: '#0284C7',
-    paddingHorizontal: 10,
+    backgroundColor: '#FAFAFA',
+    paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 10,
   },
   floatingDraftOpenText: {
-    color: '#FFFFFF',
+    color: '#09090B',
     fontSize: 11.5,
     fontWeight: '800',
   },
@@ -3609,5 +4002,99 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(239, 68, 68, 0.12)',
     borderWidth: 1,
     borderColor: 'rgba(239, 68, 68, 0.25)',
+  },
+  copyToTodayPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.3)',
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 10,
+  },
+  copyToTodayText: {
+    color: '#38BDF8',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  templateOneTapBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FAFAFA',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  templateOneTapText: {
+    color: '#09090B',
+    fontSize: 11,
+    fontWeight: '900',
+  },
+  plateBoostersRow: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingTop: 2,
+    paddingBottom: 6,
+  },
+  plateBoosterChip: {
+    backgroundColor: '#18181B',
+    borderWidth: 1,
+    borderColor: '#27272A',
+    borderRadius: 12,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+  },
+  plateBoosterChipText: {
+    color: '#D4D4D8',
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  saveTemplateTriggerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(167, 139, 250, 0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(167, 139, 250, 0.3)',
+    borderRadius: 14,
+    paddingVertical: 11,
+    marginBottom: 8,
+  },
+  saveTemplateTriggerText: {
+    color: '#DDD6FE',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  saveTemplateInlineRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 8,
+  },
+  saveTemplateInput: {
+    flex: 1,
+    backgroundColor: '#18181B',
+    borderWidth: 1,
+    borderColor: '#27272A',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    color: '#FAFAFA',
+    fontSize: 13,
+  },
+  saveTemplateConfirmBtn: {
+    backgroundColor: '#FAFAFA',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  saveTemplateConfirmText: {
+    color: '#09090B',
+    fontSize: 12.5,
+    fontWeight: '800',
   },
 })

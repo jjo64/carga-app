@@ -6,9 +6,10 @@ import {
   Modal,
   TouchableOpacity,
   ScrollView,
-  Dimensions,
+  useWindowDimensions,
   Platform,
 } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Svg, { Path, Line, Circle, Rect, Text as SvgText, Defs, LinearGradient, Stop } from 'react-native-svg'
 import {
   Calendar as CalendarIcon,
@@ -61,8 +62,6 @@ interface NutritionEvolutionModalProps {
   }
 }
 
-const SCREEN_WIDTH = Dimensions.get('window').width
-
 export default function NutritionEvolutionModal({
   visible,
   onClose,
@@ -72,7 +71,11 @@ export default function NutritionEvolutionModal({
   history14Days,
   history30Days,
 }: NutritionEvolutionModalProps) {
+  const insets = useSafeAreaInsets()
+  const { width: screenWidth } = useWindowDimensions()
   const [rangeMode, setRangeMode] = useState<'7' | '14' | '30'>('7')
+
+  const [inspectedDay, setInspectedDay] = useState<{ date: string; cals: number; status: string } | null>(null)
 
   const currentHistory =
     rangeMode === '7'
@@ -85,15 +88,15 @@ export default function NutritionEvolutionModal({
   const targetCals = days[0]?.targetCalories || 2000
 
   // Preparar datos para el gráfico de líneas de calorías
-  const chartWidth = Math.min(SCREEN_WIDTH - 48, 500)
-  const chartHeight = 160
+  const chartWidth = Math.min(screenWidth - 48, 500)
+  const chartHeight = 170
   const maxCals = Math.max(targetCals * 1.3, ...days.map((d) => d.calories || 0), 100)
   const minCals = 0
 
   const points = days.map((d, index) => {
     const x =
       days.length > 1
-        ? (index / (days.length - 1)) * (chartWidth - 40) + 20
+        ? (index / (days.length - 1)) * (chartWidth - 62) + 44
         : chartWidth / 2
     const yRatio = Math.min(1, (d.calories - minCals) / (maxCals - minCals))
     const y = chartHeight - 30 - yRatio * (chartHeight - 50)
@@ -127,18 +130,18 @@ export default function NutritionEvolutionModal({
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={styles.overlay}>
-        <View style={styles.sheet}>
+        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 20) }]}>
           {/* Handle */}
           <View style={styles.handle} />
 
           {/* Header */}
           <View style={styles.header}>
-            <View>
+            <View style={{ flex: 1, marginRight: 10 }}>
               <View style={styles.headerBadge}>
                 <TrendingUp size={14} color="#38BDF8" />
                 <Text style={styles.headerBadgeText}>EVOLUCIÓN & ESTADÍSTICAS</Text>
               </View>
-              <Text style={styles.headerTitle}>Seguimiento Nutricional</Text>
+              <Text style={styles.headerTitle} numberOfLines={1}>Seguimiento Nutricional</Text>
             </View>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn} activeOpacity={0.7}>
               <X size={18} color="rgba(255,255,255,0.7)" />
@@ -243,6 +246,24 @@ export default function NutritionEvolutionModal({
                 </View>
               </View>
 
+              {inspectedDay && (
+                <View style={styles.tooltipBanner}>
+                  <Text style={styles.tooltipText}>
+                    {formatDateLabel(inspectedDay.date)}: <Text style={{ color: '#38BDF8', fontWeight: '800' }}>{Math.round(inspectedDay.cals)} kcal</Text>
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() => {
+                      onSelectDate(inspectedDay.date)
+                      setInspectedDay(null)
+                      onClose()
+                    }}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={styles.tooltipAction}>Ir al día →</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+
               <View style={{ width: chartWidth, height: chartHeight, alignSelf: 'center' }}>
                 <Svg width={chartWidth} height={chartHeight}>
                   <Defs>
@@ -252,9 +273,20 @@ export default function NutritionEvolutionModal({
                     </LinearGradient>
                   </Defs>
 
+                  {/* Etiquetas eje Y */}
+                  <SvgText x="2" y="22" fill="#71717A" fontSize="9.5" fontWeight="700">
+                    {Math.round(maxCals)}
+                  </SvgText>
+                  <SvgText x="2" y={Math.max(34, Math.min(chartHeight - 36, targetY + 3))} fill="#F59E0B" fontSize="9.5" fontWeight="700">
+                    {Math.round(targetCals)}
+                  </SvgText>
+                  <SvgText x="2" y={chartHeight - 27} fill="#71717A" fontSize="9.5" fontWeight="700">
+                    0
+                  </SvgText>
+
                   {/* Línea horizontal de Meta */}
                   <Line
-                    x1="10"
+                    x1="40"
                     y1={targetY}
                     x2={chartWidth - 10}
                     y2={targetY}
@@ -277,9 +309,9 @@ export default function NutritionEvolutionModal({
                     />
                   ) : null}
 
-                  {/* Puntos y etiquetas */}
+                  {/* Puntos y áreas táctiles */}
                   {points.map((p, i) => {
-                    const isSelected = p.date === selectedDate
+                    const isSelected = p.date === selectedDate || inspectedDay?.date === p.date
                     const isOver = p.diff > 200
                     const isUnder = p.diff < -300 && p.cals > 0
                     const dotColor = isOver ? '#EF4444' : isUnder ? '#F59E0B' : '#10B981'
@@ -290,9 +322,22 @@ export default function NutritionEvolutionModal({
                           cx={p.x}
                           cy={p.y}
                           r={isSelected ? 6 : 4}
-                          fill={p.cals > 0 ? dotColor : '#475569'}
-                          stroke={isSelected ? '#FFFFFF' : '#0F172A'}
-                          strokeWidth={isSelected ? 2 : 1}
+                          fill={p.cals > 0 ? dotColor : '#52525B'}
+                          stroke={isSelected ? '#FFFFFF' : '#18181B'}
+                          strokeWidth={isSelected ? 2 : 1.5}
+                        />
+                        <Circle
+                          cx={p.x}
+                          cy={p.y}
+                          r={14}
+                          fill="transparent"
+                          onPress={() =>
+                            setInspectedDay({
+                              date: p.date,
+                              cals: p.cals,
+                              status: p.status,
+                            })
+                          }
                         />
                       </React.Fragment>
                     )
@@ -304,6 +349,7 @@ export default function NutritionEvolutionModal({
                 <Text style={styles.chartFootText}>
                   {formatDateLabel(days[0]?.date || '')}
                 </Text>
+                <Text style={styles.chartFootText}>Toca un punto para ver detalle</Text>
                 <Text style={styles.chartFootText}>
                   {formatDateLabel(days[days.length - 1]?.date || '')}
                 </Text>
@@ -425,18 +471,18 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   sheet: {
-    backgroundColor: '#0B0F19',
+    backgroundColor: '#121215',
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     maxHeight: '92%',
     paddingBottom: Platform.OS === 'ios' ? 34 : 20,
     borderTopWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
+    borderColor: '#27272A',
   },
   handle: {
     width: 38,
     height: 4,
-    backgroundColor: 'rgba(255,255,255,0.2)',
+    backgroundColor: '#3F3F46',
     borderRadius: 2,
     alignSelf: 'center',
     marginTop: 10,
@@ -449,7 +495,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255,255,255,0.06)',
+    borderBottomColor: '#27272A',
   },
   headerBadge: {
     flexDirection: 'row',
@@ -464,7 +510,7 @@ const styles = StyleSheet.create({
     letterSpacing: 1.2,
   },
   headerTitle: {
-    color: '#FFFFFF',
+    color: '#FAFAFA',
     fontSize: 20,
     fontWeight: '900',
   },
@@ -472,7 +518,9 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 10,
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: '#18181B',
+    borderWidth: 1,
+    borderColor: '#27272A',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -484,24 +532,24 @@ const styles = StyleSheet.create({
   },
   rangeTab: {
     flex: 1,
-    backgroundColor: '#131B2E',
+    backgroundColor: '#18181B',
     paddingVertical: 8,
     borderRadius: 12,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)',
+    borderColor: '#27272A',
   },
   rangeTabActive: {
-    backgroundColor: '#0284C7',
-    borderColor: '#38BDF8',
+    backgroundColor: '#FAFAFA',
+    borderColor: '#FAFAFA',
   },
   rangeTabText: {
-    color: '#94A3B8',
+    color: '#A1A1AA',
     fontSize: 12,
     fontWeight: '700',
   },
   rangeTabTextActive: {
-    color: '#FFFFFF',
+    color: '#09090B',
     fontWeight: '800',
   },
   scrollBody: {
@@ -515,39 +563,39 @@ const styles = StyleSheet.create({
   },
   statCard: {
     flex: 1,
-    backgroundColor: '#111827',
+    backgroundColor: '#18181B',
     borderRadius: 16,
     padding: 14,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)',
+    borderColor: '#27272A',
   },
   statLabel: {
-    color: '#94A3B8',
+    color: '#A1A1AA',
     fontSize: 10,
     fontWeight: '700',
     letterSpacing: 1,
     marginBottom: 4,
   },
   statValue: {
-    color: '#FFFFFF',
+    color: '#FAFAFA',
     fontSize: 22,
     fontWeight: '900',
   },
   statSub: {
-    color: '#64748B',
+    color: '#71717A',
     fontSize: 11,
     marginTop: 2,
   },
   macroAvgCard: {
-    backgroundColor: '#111827',
+    backgroundColor: '#18181B',
     borderRadius: 16,
     padding: 14,
     marginBottom: 14,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)',
+    borderColor: '#27272A',
   },
   sectionSub: {
-    color: '#94A3B8',
+    color: '#A1A1AA',
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 1,
@@ -559,7 +607,7 @@ const styles = StyleSheet.create({
   },
   macroAvgBox: {
     flex: 1,
-    backgroundColor: '#1E293B',
+    backgroundColor: '#27272A',
     borderRadius: 12,
     paddingVertical: 10,
     alignItems: 'center',
@@ -569,17 +617,17 @@ const styles = StyleSheet.create({
     fontWeight: '900',
   },
   macroAvgLabel: {
-    color: '#94A3B8',
+    color: '#A1A1AA',
     fontSize: 10,
     marginTop: 2,
   },
   chartContainer: {
-    backgroundColor: '#111827',
+    backgroundColor: '#18181B',
     borderRadius: 18,
     padding: 16,
     marginBottom: 16,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.06)',
+    borderColor: '#27272A',
   },
   chartHeader: {
     flexDirection: 'row',
@@ -588,7 +636,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   chartTitle: {
-    color: '#FFFFFF',
+    color: '#FAFAFA',
     fontSize: 14,
     fontWeight: '700',
   },
@@ -607,13 +655,33 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
   },
+  tooltipBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#27272A',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    marginBottom: 8,
+  },
+  tooltipText: {
+    color: '#FAFAFA',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  tooltipAction: {
+    color: '#38BDF8',
+    fontSize: 12,
+    fontWeight: '800',
+  },
   chartFootRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     marginTop: 6,
   },
   chartFootText: {
-    color: '#64748B',
+    color: '#71717A',
     fontSize: 10,
     fontWeight: '600',
   },
@@ -627,12 +695,12 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   sectionTitle: {
-    color: '#FFFFFF',
+    color: '#FAFAFA',
     fontSize: 16,
     fontWeight: '800',
   },
   sectionSubtext: {
-    color: '#64748B',
+    color: '#71717A',
     fontSize: 12,
     marginBottom: 12,
   },
@@ -643,15 +711,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    backgroundColor: '#111827',
+    backgroundColor: '#18181B',
     borderRadius: 14,
     padding: 12,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.04)',
+    borderColor: '#27272A',
   },
   dayRowCardSelected: {
     borderColor: '#38BDF8',
-    backgroundColor: '#0F2338',
+    backgroundColor: 'rgba(56, 189, 248, 0.08)',
   },
   dayRowCardEmpty: {
     opacity: 0.6,
@@ -667,23 +735,23 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   dayRowDate: {
-    color: '#FFFFFF',
+    color: '#FAFAFA',
     fontSize: 14,
     fontWeight: '700',
   },
   todayBadge: {
-    backgroundColor: '#0284C7',
+    backgroundColor: '#38BDF8',
     paddingHorizontal: 6,
     paddingVertical: 1,
     borderRadius: 4,
   },
   todayBadgeText: {
-    color: '#FFFFFF',
+    color: '#09090B',
     fontSize: 9,
     fontWeight: '800',
   },
   dayRowSub: {
-    color: '#64748B',
+    color: '#71717A',
     fontSize: 11,
     marginTop: 1,
   },
@@ -692,7 +760,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   dayRowCals: {
-    color: '#FFFFFF',
+    color: '#FAFAFA',
     fontSize: 14,
     fontWeight: '800',
   },
@@ -701,18 +769,18 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   dayMacrosPill: {
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    backgroundColor: '#27272A',
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 6,
   },
   dayMacrosText: {
-    color: '#94A3B8',
+    color: '#A1A1AA',
     fontSize: 10,
     fontWeight: '600',
   },
   emptyDayText: {
-    color: '#475569',
+    color: '#52525B',
     fontSize: 13,
     fontWeight: '600',
   },

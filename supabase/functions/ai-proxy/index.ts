@@ -66,20 +66,16 @@ serve(async (req) => {
       temperature = 0.1,
     } = await req.json()
 
-    // 2. Comprobar si el usuario es administrador (bypass de cuotas)
-    const userEmail = (user.email || '').toLowerCase()
-    let isAdmin = userEmail.includes('admin') || userEmail.includes('cueva') || userEmail.endsWith('@carga.app')
+    // 2. Comprobar si el usuario es administrador estrictamente desde Supabase profiles
+    let isAdmin = false
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('is_admin, role')
+      .eq('id', user.id)
+      .maybeSingle()
 
-    if (!isAdmin) {
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('is_admin, role')
-        .eq('id', user.id)
-        .maybeSingle()
-
-      if (profile?.is_admin === true || profile?.role === 'admin') {
-        isAdmin = true
-      }
+    if (profile?.is_admin === true || profile?.role === 'admin') {
+      isAdmin = true
     }
 
     // 3. RATE LIMITING EN SERVIDOR
@@ -174,6 +170,7 @@ serve(async (req) => {
         'Content-Type': 'application/json',
         'x-api-key': apiKey,
         'anthropic-version': ANTHROPIC_VERSION,
+        'anthropic-beta': 'prompt-caching-2024-07-31',
       },
       body: JSON.stringify(payload),
     })

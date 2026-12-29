@@ -291,6 +291,46 @@ export const foodVisionResultSchema: z.ZodType<FoodVisionResult> = z.object({
   notes: z.string().nullable().optional().transform((val) => val ?? undefined),
 })
 
+export const FOOD_VISION_TOOL = {
+  name: 'parse_food_plate',
+  description: 'Identifica cada alimento visible en un plato, estima gramos reales y calcula calorías y macronutrientes.',
+  input_schema: {
+    type: 'object' as const,
+    properties: {
+      mealName: { type: 'string' },
+      estimatedTotalCalories: { type: 'number' },
+      estimatedTotalMacros: {
+        type: 'object',
+        properties: {
+          protein: { type: 'number' },
+          carbs: { type: 'number' },
+          fat: { type: 'number' },
+        },
+        required: ['protein', 'carbs', 'fat'],
+      },
+      items: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            name: { type: 'string' },
+            unitOrPortion: { type: 'string', nullable: true },
+            estimatedGrams: { type: 'number' },
+            calories: { type: 'number' },
+            protein: { type: 'number' },
+            carbs: { type: 'number' },
+            fat: { type: 'number' },
+            confidence: { type: 'number' },
+          },
+          required: ['name', 'estimatedGrams', 'calories', 'protein', 'carbs', 'fat'],
+        },
+      },
+      notes: { type: 'string', nullable: true },
+    },
+    required: ['mealName', 'estimatedTotalCalories', 'estimatedTotalMacros', 'items'],
+  },
+}
+
 // ==========================================
 // 7. Natural Meal Parser Schema
 // ==========================================
@@ -303,7 +343,7 @@ export const naturalMealItemSchema = z.object({
   protein: flexibleNumber(0),
   carbs: flexibleNumber(0),
   fat: flexibleNumber(0),
-  source: z.enum(['openfoodfacts', 'ai_estimate']).optional(),
+  source: z.enum(['openfoodfacts', 'ai_estimate', 'local_db']).optional(),
   barcode: z.string().nullable().optional(),
 })
 

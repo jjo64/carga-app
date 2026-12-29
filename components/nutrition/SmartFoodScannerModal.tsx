@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import {
   View,
   Text,
@@ -11,9 +11,11 @@ import {
   ActivityIndicator,
   Alert,
   Platform,
+  KeyboardAvoidingView,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as ImagePicker from 'expo-image-picker'
+import { CameraView, useCameraPermissions } from 'expo-camera'
 import {
   Camera,
   Image as GalleryIcon,
@@ -41,6 +43,7 @@ import { foodScannerService, FoodProduct } from '@/lib/services/foodScannerServi
 import { aiService } from '@/lib/services/ai'
 import { FoodPlateItem, NutritionalLabelResult } from '@/lib/services/ai/types'
 import { checkPhotoScanQuota, recordPhotoScanUsage } from '@/lib/services/ai/rateLimiter'
+import { telemetryService } from '@/lib/services/telemetryService'
 import { MealType, FoodItemParsed } from '@/types'
 
 export type ScannerMode = 'plate' | 'label' | 'barcode' | 'natural'
@@ -68,6 +71,7 @@ export default function SmartFoodScannerModal({
   initialMode = 'plate',
 }: SmartFoodScannerModalProps) {
   const insets = useSafeAreaInsets()
+  const [cameraPermission, requestCameraPermission] = useCameraPermissions()
   const [activeMode, setActiveMode] = useState<ScannerMode>(initialMode)
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -98,6 +102,8 @@ export default function SmartFoodScannerModal({
   // State: Bandeja de Alimentos / Plato Compuesto
   const [plateMealName, setPlateMealName] = useState('')
   const [plateItems, setPlateItems] = useState<FoodPlateItem[]>([])
+  const [plateContextHint, setPlateContextHint] = useState('')
+  const initialAiCaloriesRef = useRef<number | null>(null)
 
   // State: Etiqueta / Producto (Modo 'label')
   const [scannedProduct, setScannedProduct] = useState<FoodProduct | null>(null)
@@ -108,6 +114,8 @@ export default function SmartFoodScannerModal({
   const [barcodeInput, setBarcodeInput] = useState('')
   const [barcodeProduct, setBarcodeProduct] = useState<FoodProduct | null>(null)
   const [barcodePortionG, setBarcodePortionG] = useState('100')
+  const [liveBarcodeOpen, setLiveBarcodeOpen] = useState(false)
+  const barcodeScanLockRef = useRef(false)
 
   // State: Texto / Voz Libre (Modo 'natural')
   const [naturalText, setNaturalText] = useState('')
@@ -117,10 +125,14 @@ export default function SmartFoodScannerModal({
     setImageMetrics(null)
     setPlateItems([])
     setPlateMealName('')
+    setPlateContextHint('')
+    initialAiCaloriesRef.current = null
     setScannedProduct(null)
     setLabelAudit(null)
     setBarcodeProduct(null)
     setBarcodeInput('')
+    setLiveBarcodeOpen(false)
+    barcodeScanLockRef.current = false
     setNaturalText('')
     setLoading(false)
     setStatusMessage('')
@@ -128,9 +140,60 @@ export default function SmartFoodScannerModal({
     setActiveMode('plate')
   }
 
-  const handleClose = () => {
+  const handleClose = (savedArg?: unknown) => {
+    const savedSuccessfully = savedArg === true
+    if (
+      !savedSuccessfully &&
+      (plateItems.length > 0 || scannedProduct !== null || barcodeProduct !== null)
+    ) {
+      const featureName =
+        activeMode === 'barcode'
+          ? 'nutrition_scan_barcode'
+          : activeMode === 'label'
+          ? 'nutrition_scan_label'
+          : activeMode === 'natural'
+          ? 'nutrition_log_ai_text'
+          : 'nutrition_scan_plate'
+      telemetryService
+        .trackEvent({
+          eventType: 'action_abandoned',
+          screenName: 'SmartFoodScannerModal',
+          featureName,
+        })
+        .catch(() => {})
+    }
     resetScannerState()
     onClose()
+  }
+
+  const handleOpenLiveBarcodeScanner = async () => {
+    if (Platform.OS === 'web') {
+      await pickImageForBarcode(true)
+      return
+    }
+    try {
+      if (!cameraPermission?.granted) {
+        const res = await requestCameraPermission()
+        if (!res.granted) {
+          Alert.alert('Permiso necesario', 'Se necesita acceso a la cámara para escanear códigos de barras en vivo.')
+          return
+        }
+      }
+      barcodeScanLockRef.current = false
+      setLiveBarcodeOpen(true)
+    } catch (err: any) {
+      Alert.alert('Error', err?.message || 'No se pudo iniciar la cámara.')
+    }
+  }
+
+  const handleLiveBarcodeScanned = async ({ data }: { data: string }) => {
+    if (barcodeScanLockRef.current || !data) return
+    const clean = data.replace(/\D/g, '')
+    if (clean.length < 5) return
+    barcodeScanLockRef.current = true
+    setLiveBarcodeOpen(false)
+    setBarcodeInput(clean)
+    await handleBarcodeLookup(clean)
   }
 
   // =========================================================================
@@ -155,6 +218,7 @@ export default function SmartFoodScannerModal({
     }
 
     try {
+      const needBase64 = Platform.OS === 'web'
       let result: ImagePicker.ImagePickerResult
       if (useCamera) {
         if (Platform.OS !== 'web') {
@@ -167,15 +231,15 @@ export default function SmartFoodScannerModal({
         result = await ImagePicker.launchCameraAsync({
           mediaTypes: ['images'],
           allowsEditing: false,
-          quality: 0.8,
-          base64: true,
+          quality: 0.85,
+          base64: needBase64,
         })
       } else {
         result = await ImagePicker.launchImageLibraryAsync({
           mediaTypes: ['images'],
           allowsEditing: false,
-          quality: 0.8,
-          base64: true,
+          quality: 0.85,
+          base64: needBase64,
         })
       }
 
@@ -183,9 +247,9 @@ export default function SmartFoodScannerModal({
         const asset = result.assets[0]
         const uri = asset.uri
         const mime = asset.mimeType || (uri?.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg')
-        const base64Data = asset.base64 ? `data:${mime};base64,${asset.base64}` : uri
+        const imagePayload = Platform.OS === 'web' && asset.base64 ? `data:${mime};base64,${asset.base64}` : uri
         setImageUri(uri)
-        await processImageWithAi(base64Data)
+        await processImageWithAi(imagePayload)
       }
     } catch (err: any) {
       console.error('[Scanner] Error al capturar imagen:', err)
@@ -201,14 +265,15 @@ export default function SmartFoodScannerModal({
     try {
       if (activeMode === 'plate') {
         setStatusMessage('🧠 Analizando plato y estimando porciones...')
-        const res = await foodScannerService.scanPlateWithAi(base64OrUri)
+        const res = await foodScannerService.scanPlateWithAi(base64OrUri, plateContextHint.trim() || undefined)
         setPlateMealName(res.mealName || plateMealName || `${mealName} Compuesto`)
-        // Acumula en el plato
+        // Acumula en el plato y registra calorías iniciales de la IA para medir correcciones
+        initialAiCaloriesRef.current = (initialAiCaloriesRef.current || 0) + (res.totalCalories || 0)
         setPlateItems((prev) => [...prev, ...res.items])
         setImageMetrics({
           costUsd: res.costUsd,
           latencyMs: res.latencyMs,
-          source: res.costUsd === 0 ? 'Caché Perceptual Instantáneo ($0.00)' : 'Claude Haiku 4.5 Vision',
+          source: res.costUsd === 0 ? 'Caché Instantáneo ($0.00)' : 'Claude Haiku 4.5 Vision',
         })
         if (res.costUsd > 0) {
           await recordPhotoScanUsage()
@@ -223,7 +288,7 @@ export default function SmartFoodScannerModal({
         setImageMetrics({
           costUsd: res.costUsd,
           latencyMs: res.latencyMs,
-          source: res.costUsd === 0 ? 'Caché Perceptual / Base de Datos ($0.00)' : 'Claude Haiku 4.5 Vision',
+          source: res.costUsd === 0 ? 'Caché / Base de Datos ($0.00)' : 'Claude Haiku 4.5 Vision',
         })
         if (res.costUsd > 0) {
           await recordPhotoScanUsage()
@@ -369,7 +434,7 @@ export default function SmartFoodScannerModal({
       setImageMetrics({
         costUsd: metrics.estimatedCostUsd,
         latencyMs: metrics.latencyMs,
-        source: 'Claude 3.5 Haiku (~300ms)',
+        source: 'Claude 3.5 Haiku',
       })
       setToastMessage(`✓ ${convertedItems.length} alimentos añadidos`)
     } catch (err: any) {
@@ -615,7 +680,45 @@ export default function SmartFoodScannerModal({
       }
 
       await onSaveToMeal(finalFoods, mealTitle)
-      handleClose()
+
+      const featureName =
+        activeMode === 'barcode'
+          ? 'nutrition_scan_barcode'
+          : activeMode === 'label'
+          ? 'nutrition_scan_label'
+          : activeMode === 'natural'
+          ? 'nutrition_log_ai_text'
+          : 'nutrition_scan_plate'
+      const savedCals = Math.round(finalFoods.reduce((sum, f) => sum + (f.calories || 0), 0))
+      telemetryService
+        .trackEvent({
+          eventType: 'action_completed',
+          screenName: 'SmartFoodScannerModal',
+          featureName,
+          metadata: { itemsCount: finalFoods.length, calories: savedCals },
+        })
+        .catch(() => {})
+
+      const initialCals = initialAiCaloriesRef.current
+      if (initialCals && initialCals > 0) {
+        const deltaPercent = Math.round(((savedCals - initialCals) / initialCals) * 100)
+        if (Math.abs(deltaPercent) >= 5) {
+          telemetryService
+            .trackEvent({
+              eventType: 'ai_correction',
+              screenName: 'SmartFoodScannerModal',
+              featureName: 'nutrition_scan_plate',
+              metadata: {
+                initialCals,
+                finalCals: savedCals,
+                deltaPercent,
+              },
+            })
+            .catch(() => {})
+        }
+      }
+
+      handleClose(true)
     } catch (err: any) {
       Alert.alert('Error al guardar', err.message || 'No se pudo registrar la comida.')
     } finally {
@@ -631,15 +734,19 @@ export default function SmartFoodScannerModal({
 
   return (
     <Modal visible={visible} animationType="slide" transparent={false} onRequestClose={handleClose}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={{ flex: 1, backgroundColor: '#09090B' }}
+      >
       <View style={[styles.container, { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 16 }]}>
         {/* Header */}
         <View style={styles.header}>
-          <View>
+          <View style={{ flex: 1, marginRight: 10 }}>
             <View style={styles.badgeRow}>
-              <Sparkles size={13} color="#A1A1AA" />
+              <Sparkles size={13} color="#A78BFA" />
               <Text style={styles.badgeText}>ESCÁNER DE IA & VISIÓN</Text>
             </View>
-            <Text style={styles.headerTitle}>Registrar en {mealName.toUpperCase()}</Text>
+            <Text style={styles.headerTitle} numberOfLines={1}>Registrar en {mealName.toUpperCase()}</Text>
           </View>
           <TouchableOpacity style={styles.closeBtn} onPress={handleClose} activeOpacity={0.7}>
             <X size={18} color="#FAFAFA" />
@@ -681,8 +788,8 @@ export default function SmartFoodScannerModal({
             onPress={() => setActiveMode('plate')}
             activeOpacity={0.8}
           >
-            <Utensils size={15} color={activeMode === 'plate' ? '#09090B' : '#A1A1AA'} />
-            <Text style={[styles.tabText, activeMode === 'plate' && styles.tabTextActive]}>
+            <Utensils size={13} color={activeMode === 'plate' ? '#09090B' : '#A1A1AA'} />
+            <Text style={[styles.tabText, activeMode === 'plate' && styles.tabTextActive]} numberOfLines={1}>
               Plato
             </Text>
             {plateItems.length > 0 && (
@@ -699,8 +806,8 @@ export default function SmartFoodScannerModal({
             onPress={() => setActiveMode('barcode')}
             activeOpacity={0.8}
           >
-            <Barcode size={15} color={activeMode === 'barcode' ? '#09090B' : '#A1A1AA'} />
-            <Text style={[styles.tabText, activeMode === 'barcode' && styles.tabTextActive]}>
+            <Barcode size={13} color={activeMode === 'barcode' ? '#09090B' : '#A1A1AA'} />
+            <Text style={[styles.tabText, activeMode === 'barcode' && styles.tabTextActive]} numberOfLines={1}>
               Código
             </Text>
           </TouchableOpacity>
@@ -710,8 +817,8 @@ export default function SmartFoodScannerModal({
             onPress={() => setActiveMode('label')}
             activeOpacity={0.8}
           >
-            <FileText size={15} color={activeMode === 'label' ? '#09090B' : '#A1A1AA'} />
-            <Text style={[styles.tabText, activeMode === 'label' && styles.tabTextActive]}>
+            <FileText size={13} color={activeMode === 'label' ? '#09090B' : '#A1A1AA'} />
+            <Text style={[styles.tabText, activeMode === 'label' && styles.tabTextActive]} numberOfLines={1}>
               Etiqueta
             </Text>
           </TouchableOpacity>
@@ -721,15 +828,19 @@ export default function SmartFoodScannerModal({
             onPress={() => setActiveMode('natural')}
             activeOpacity={0.8}
           >
-            <Mic size={15} color={activeMode === 'natural' ? '#09090B' : '#A1A1AA'} />
-            <Text style={[styles.tabText, activeMode === 'natural' && styles.tabTextActive]}>
-              Voz/Texto
+            <Mic size={13} color={activeMode === 'natural' ? '#09090B' : '#A1A1AA'} />
+            <Text style={[styles.tabText, activeMode === 'natural' && styles.tabTextActive]} numberOfLines={1}>
+              Texto IA
             </Text>
           </TouchableOpacity>
         </View>
 
         {/* Contenido Principal con Scroll */}
-        <ScrollView style={styles.scrollContent} contentContainerStyle={styles.scrollInner}>
+        <ScrollView
+          style={styles.scrollContent}
+          contentContainerStyle={styles.scrollInner}
+          keyboardShouldPersistTaps="handled"
+        >
           {loading ? (
             <View style={styles.loadingContainer}>
               <ActivityIndicator size="large" color="#38BDF8" />
@@ -750,6 +861,47 @@ export default function SmartFoodScannerModal({
                       <Text style={styles.captureSub}>
                         Toma una foto o sube una imagen de tu plato. Nuestra IA detectará cada alimento, sus cantidades estimadas y calculará los macros.
                       </Text>
+
+                      {/* Pista opcional de contexto para mejorar precisión (aceite, cocción, etc.) */}
+                      <View style={styles.plateHintBox}>
+                        <TextInput
+                          style={styles.plateHintInput}
+                          placeholder="Pista opcional (ej. 1 cda aceite, pollo plancha...)"
+                          placeholderTextColor="#71717A"
+                          value={plateContextHint}
+                          onChangeText={setPlateContextHint}
+                          returnKeyType="done"
+                        />
+                        <ScrollView
+                          horizontal
+                          showsHorizontalScrollIndicator={false}
+                          contentContainerStyle={styles.plateHintChipsRow}
+                        >
+                          {['+1 cda aceite', 'A la plancha', 'Sin aceite', 'Arroz cocido', 'Leche desnatada'].map((hint) => {
+                            const active = plateContextHint.toLowerCase().includes(hint.toLowerCase())
+                            return (
+                              <TouchableOpacity
+                                key={hint}
+                                style={[styles.plateHintChip, active && styles.plateHintChipActive]}
+                                onPress={() =>
+                                  setPlateContextHint((prev) =>
+                                    prev.toLowerCase().includes(hint.toLowerCase())
+                                      ? prev
+                                      : prev.trim()
+                                      ? `${prev.trim()}, ${hint}`
+                                      : hint
+                                  )
+                                }
+                                activeOpacity={0.75}
+                              >
+                                <Text style={[styles.plateHintChipText, active && styles.plateHintChipTextActive]}>
+                                  {hint}
+                                </Text>
+                              </TouchableOpacity>
+                            )
+                          })}
+                        </ScrollView>
+                      </View>
 
                       <View style={styles.actionButtonsRow}>
                         <TouchableOpacity
@@ -953,57 +1105,87 @@ export default function SmartFoodScannerModal({
               {/* ================================================= */}
               {activeMode === 'barcode' && (
                 <View>
-                  <View style={styles.barcodeInputCard}>
-                    <Barcode size={42} color="#FAFAFA" style={{ marginBottom: 12 }} />
-                    <Text style={styles.barcodeInputTitle}>Escanear Código de Barras</Text>
-                    <Text style={styles.barcodeInputSub}>
-                      Apunta con la cámara, sube una foto o escribe el número para consultar la base de datos oficial.
-                    </Text>
-
-                    {/* Botones de Cámara y Galería para Código de Barras */}
-                    <View style={[styles.actionButtonsRow, { marginBottom: 18 }]}>
-                      <TouchableOpacity
-                        style={styles.primaryActionBtn}
-                        onPress={() => pickImageForBarcode(true)}
-                        activeOpacity={0.88}
-                      >
-                        <Camera size={18} color="#09090B" />
-                        <Text style={styles.primaryActionBtnText}>Escanear con Cámara</Text>
-                      </TouchableOpacity>
-
-                      <TouchableOpacity
-                        style={styles.secondaryActionBtn}
-                        onPress={() => pickImageForBarcode(false)}
-                        activeOpacity={0.85}
-                      >
-                        <GalleryIcon size={18} color="#FAFAFA" />
-                        <Text style={styles.secondaryActionBtnText}>Foto Galería</Text>
-                      </TouchableOpacity>
+                  {liveBarcodeOpen && Platform.OS !== 'web' ? (
+                    <View style={styles.liveCameraCard}>
+                      <View style={styles.liveCameraHeader}>
+                        <Text style={styles.liveCameraTitle}>Apunta al código de barras</Text>
+                        <TouchableOpacity
+                          style={styles.liveCameraCloseBtn}
+                          onPress={() => setLiveBarcodeOpen(false)}
+                          activeOpacity={0.8}
+                        >
+                          <X size={16} color="#FAFAFA" />
+                          <Text style={styles.liveCameraCloseText}>Cancelar</Text>
+                        </TouchableOpacity>
+                      </View>
+                      <View style={styles.liveCameraViewport}>
+                        <CameraView
+                          style={styles.liveCameraView}
+                          facing="back"
+                          barcodeScannerSettings={{
+                            barcodeTypes: ['ean13', 'ean8', 'upc_a', 'upc_e', 'code128', 'qr'],
+                          }}
+                          onBarcodeScanned={handleLiveBarcodeScanned}
+                        />
+                        <View style={styles.liveCameraReticle} pointerEvents="none" />
+                      </View>
+                      <Text style={styles.liveCameraHint}>
+                        Lectura instantánea en tiempo real (gratis e ilimitado)
+                      </Text>
                     </View>
+                  ) : (
+                    <View style={styles.barcodeInputCard}>
+                      <Barcode size={42} color="#FAFAFA" style={{ marginBottom: 12 }} />
+                      <Text style={styles.barcodeInputTitle}>Escanear Código de Barras</Text>
+                      <Text style={styles.barcodeInputSub}>
+                        Apunta con la cámara en vivo, sube una foto o escribe el número para consultar la base de datos oficial.
+                      </Text>
 
-                    <Text style={styles.manualInputPrompt}>
-                      O introduce los dígitos manualmente:
-                    </Text>
+                      {/* Botones de Cámara en vivo y Galería para Código de Barras */}
+                      <View style={[styles.actionButtonsRow, { marginBottom: 18 }]}>
+                        <TouchableOpacity
+                          style={styles.primaryActionBtn}
+                          onPress={handleOpenLiveBarcodeScanner}
+                          activeOpacity={0.88}
+                        >
+                          <Camera size={18} color="#09090B" />
+                          <Text style={styles.primaryActionBtnText}>Escanear en Vivo</Text>
+                        </TouchableOpacity>
 
-                    <View style={styles.barcodeSearchRow}>
-                      <TextInput
-                        style={styles.barcodeField}
-                        placeholder="Ej. 841000000000"
-                        placeholderTextColor="#52525B"
-                        keyboardType="numeric"
-                        value={barcodeInput}
-                        onChangeText={setBarcodeInput}
-                        onSubmitEditing={() => handleBarcodeLookup()}
-                      />
-                      <TouchableOpacity
-                        style={styles.barcodeSearchBtn}
-                        onPress={() => handleBarcodeLookup()}
-                        activeOpacity={0.85}
-                      >
-                        <ChevronRight size={22} color="#09090B" strokeWidth={2.8} />
-                      </TouchableOpacity>
+                        <TouchableOpacity
+                          style={styles.secondaryActionBtn}
+                          onPress={() => pickImageForBarcode(false)}
+                          activeOpacity={0.85}
+                        >
+                          <GalleryIcon size={18} color="#FAFAFA" />
+                          <Text style={styles.secondaryActionBtnText}>Foto Galería</Text>
+                        </TouchableOpacity>
+                      </View>
+
+                      <Text style={styles.manualInputPrompt}>
+                        O introduce los dígitos manualmente:
+                      </Text>
+
+                      <View style={styles.barcodeSearchRow}>
+                        <TextInput
+                          style={styles.barcodeField}
+                          placeholder="Ej. 841000000000"
+                          placeholderTextColor="#52525B"
+                          keyboardType="numeric"
+                          value={barcodeInput}
+                          onChangeText={setBarcodeInput}
+                          onSubmitEditing={() => handleBarcodeLookup()}
+                        />
+                        <TouchableOpacity
+                          style={styles.barcodeSearchBtn}
+                          onPress={() => handleBarcodeLookup()}
+                          activeOpacity={0.85}
+                        >
+                          <ChevronRight size={22} color="#09090B" strokeWidth={2.8} />
+                        </TouchableOpacity>
+                      </View>
                     </View>
-                  </View>
+                  )}
 
                   {barcodeProduct && (
                     <View style={styles.productCard}>
@@ -1091,28 +1273,28 @@ export default function SmartFoodScannerModal({
                             {/* Sub-Macros */}
                             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
                               {typeof barcodeProduct.sugars === 'number' && (
-                                <View style={{ backgroundColor: '#1E293B', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 }}>
-                                  <Text style={{ color: '#94A3B8', fontSize: 11 }}>
-                                    Azúcares: <Text style={{ color: '#F8FAFC', fontWeight: '700' }}>{(barcodeProduct.sugars * ratio).toFixed(1)}g</Text>
+                                <View style={{ backgroundColor: '#27272A', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 }}>
+                                  <Text style={{ color: '#A1A1AA', fontSize: 11 }}>
+                                    Azúcares: <Text style={{ color: '#FAFAFA', fontWeight: '700' }}>{(barcodeProduct.sugars * ratio).toFixed(1)}g</Text>
                                   </Text>
                                 </View>
                               )}
                               {typeof barcodeProduct.saturatedFat === 'number' && (
-                                <View style={{ backgroundColor: '#1E293B', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 }}>
-                                  <Text style={{ color: '#94A3B8', fontSize: 11 }}>
-                                    Sat: <Text style={{ color: '#F8FAFC', fontWeight: '700' }}>{(barcodeProduct.saturatedFat * ratio).toFixed(1)}g</Text>
+                                <View style={{ backgroundColor: '#27272A', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 }}>
+                                  <Text style={{ color: '#A1A1AA', fontSize: 11 }}>
+                                    Sat: <Text style={{ color: '#FAFAFA', fontWeight: '700' }}>{(barcodeProduct.saturatedFat * ratio).toFixed(1)}g</Text>
                                   </Text>
                                 </View>
                               )}
                               {typeof barcodeProduct.saltG === 'number' && barcodeProduct.saltG > 0 && (
-                                <View style={{ backgroundColor: '#1E293B', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 }}>
-                                  <Text style={{ color: '#94A3B8', fontSize: 11 }}>
-                                    Sal: <Text style={{ color: '#F8FAFC', fontWeight: '700' }}>{(barcodeProduct.saltG * ratio).toFixed(2)}g</Text>
+                                <View style={{ backgroundColor: '#27272A', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 }}>
+                                  <Text style={{ color: '#A1A1AA', fontSize: 11 }}>
+                                    Sal: <Text style={{ color: '#FAFAFA', fontWeight: '700' }}>{(barcodeProduct.saltG * ratio).toFixed(2)}g</Text>
                                   </Text>
                                 </View>
                               )}
                               {barcodeProduct.barcode && (
-                                <View style={{ backgroundColor: '#0284C720', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, borderWidth: 1, borderColor: '#0284C750' }}>
+                                <View style={{ backgroundColor: 'rgba(56, 189, 248, 0.12)', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, borderWidth: 1, borderColor: 'rgba(56, 189, 248, 0.35)' }}>
                                   <Text style={{ color: '#38BDF8', fontSize: 11, fontWeight: '600' }}>
                                     EAN: {barcodeProduct.barcode}
                                   </Text>
@@ -1130,7 +1312,7 @@ export default function SmartFoodScannerModal({
                           style={styles.addAndContinueBtn}
                           onPress={() => addBarcodeProductToPlate(false)}
                         >
-                          <ListPlus size={18} color="#0F172A" />
+                          <ListPlus size={18} color="#09090B" />
                           <Text style={styles.addAndContinueBtnText}>
                             Añadir a {mealName} (+ Escanear otro)
                           </Text>
@@ -1384,10 +1566,10 @@ export default function SmartFoodScannerModal({
               disabled={saving}
             >
               {saving ? (
-                <ActivityIndicator color="#0F172A" />
+                <ActivityIndicator color="#09090B" />
               ) : (
                 <>
-                  <Check size={20} color="#0F172A" />
+                  <Check size={20} color="#09090B" />
                   <Text style={styles.saveMainBtnText}>
                     Guardar {mealName} ({plateItems.length} {plateItems.length === 1 ? 'alimento' : 'alimentos'} · {totalPlateCals} kcal)
                   </Text>
@@ -1397,6 +1579,7 @@ export default function SmartFoodScannerModal({
           </View>
         )}
       </View>
+      </KeyboardAvoidingView>
     </Modal>
   )
 }
@@ -1509,8 +1692,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 4,
     paddingVertical: 8,
+    paddingHorizontal: 4,
     borderRadius: 12,
     backgroundColor: 'transparent',
     position: 'relative',
@@ -1520,7 +1704,7 @@ const styles = StyleSheet.create({
   },
   tabText: {
     color: '#A1A1AA',
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '600',
   },
   tabTextActive: {
@@ -1571,7 +1755,7 @@ const styles = StyleSheet.create({
   captureCard: {
     backgroundColor: '#18181B',
     borderRadius: 24,
-    padding: 24,
+    padding: 20,
     alignItems: 'center',
     borderWidth: 1,
     borderColor: '#27272A',
@@ -1592,7 +1776,7 @@ const styles = StyleSheet.create({
   },
   actionButtonsRow: {
     flexDirection: 'row',
-    gap: 12,
+    gap: 10,
     width: '100%',
   },
   primaryActionBtn: {
@@ -1600,9 +1784,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: 6,
     backgroundColor: '#FAFAFA',
     paddingVertical: 14,
+    paddingHorizontal: 10,
     borderRadius: 16,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
@@ -1612,7 +1797,7 @@ const styles = StyleSheet.create({
   },
   primaryActionBtnText: {
     color: '#09090B',
-    fontSize: 13.5,
+    fontSize: 13,
     fontWeight: '800',
   },
   secondaryActionBtn: {
@@ -1620,16 +1805,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: 6,
     backgroundColor: '#1E1E22',
     paddingVertical: 14,
+    paddingHorizontal: 10,
     borderRadius: 16,
     borderWidth: 1,
     borderColor: '#2E2E34',
   },
   secondaryActionBtnText: {
     color: '#FAFAFA',
-    fontSize: 13.5,
+    fontSize: 13,
     fontWeight: '700',
   },
   shortcutsBox: {
@@ -1659,6 +1845,7 @@ const styles = StyleSheet.create({
     gap: 6,
     backgroundColor: '#1E1E22',
     paddingVertical: 10,
+    paddingHorizontal: 8,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: '#2E2E34',
@@ -1722,23 +1909,25 @@ const styles = StyleSheet.create({
   },
   addMoreButtons: {
     flexDirection: 'row',
-    gap: 6,
+    flexWrap: 'wrap',
+    gap: 8,
   },
   addMoreBtn: {
-    flex: 1,
+    width: '48.5%',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
+    gap: 5,
     backgroundColor: '#1E1E22',
-    paddingVertical: 9,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
     borderRadius: 10,
     borderWidth: 1,
     borderColor: '#2E2E34',
   },
   addMoreBtnText: {
     color: '#FAFAFA',
-    fontSize: 11.5,
+    fontSize: 12,
     fontWeight: '700',
   },
   foodItemCard: {
@@ -1766,8 +1955,10 @@ const styles = StyleSheet.create({
   },
   foodItemBottom: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
   },
   stepperContainer: {
     flexDirection: 'row',
@@ -2049,6 +2240,104 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  plateHintBox: {
+    width: '100%',
+    marginBottom: 14,
+    gap: 8,
+  },
+  plateHintInput: {
+    backgroundColor: '#121214',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#27272A',
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    color: '#FAFAFA',
+    fontSize: 12.5,
+  },
+  plateHintChipsRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  plateHintChip: {
+    backgroundColor: '#27272A',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderWidth: 1,
+    borderColor: '#3F3F46',
+  },
+  plateHintChipActive: {
+    backgroundColor: 'rgba(167, 139, 250, 0.16)',
+    borderColor: '#A78BFA',
+  },
+  plateHintChipText: {
+    color: '#A1A1AA',
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  plateHintChipTextActive: {
+    color: '#DDD6FE',
+    fontWeight: '700',
+  },
+  liveCameraCard: {
+    backgroundColor: '#18181B',
+    borderRadius: 24,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#27272A',
+    gap: 12,
+  },
+  liveCameraHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  liveCameraTitle: {
+    color: '#FAFAFA',
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  liveCameraCloseBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#27272A',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+  },
+  liveCameraCloseText: {
+    color: '#FAFAFA',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  liveCameraViewport: {
+    height: 260,
+    borderRadius: 16,
+    overflow: 'hidden',
+    backgroundColor: '#09090B',
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  liveCameraView: {
+    ...StyleSheet.absoluteFillObject,
+  },
+  liveCameraReticle: {
+    width: '78%',
+    height: 110,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: '#38BDF8',
+    backgroundColor: 'rgba(56, 189, 248, 0.06)',
+  },
+  liveCameraHint: {
+    color: '#A1A1AA',
+    fontSize: 12,
+    textAlign: 'center',
+    fontWeight: '600',
   },
   naturalCard: {
     backgroundColor: '#18181B',

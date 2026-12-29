@@ -1,5 +1,6 @@
 import { supabase } from '../supabase'
 import { FoodItemParsed, FoodLog, MealType } from '@/types'
+import { aiService } from '../services/ai'
 
 export interface NutritionAnalysisResult {
   foods: FoodItemParsed[]
@@ -15,17 +16,29 @@ export interface NutritionAnalysisResult {
 
 export async function analyzeNutrition(
   rawInput: string,
-  mealType: MealType
+  _mealType: MealType
 ): Promise<NutritionAnalysisResult> {
-  const { data, error } = await supabase.functions.invoke('analyze-nutrition', {
-    body: { rawInput, mealType },
-  })
-
-  if (error) {
-    throw new Error(error.message || 'Error al analizar la comida')
+  const { data } = await aiService.parseNaturalMeal(rawInput)
+  return {
+    foods: data.items.map((it) => ({
+      name: it.name,
+      brand: it.brand || null,
+      quantity_g: it.grams,
+      unit_or_portion: it.unitOrPortion || null,
+      calories: it.calories,
+      protein_g: it.protein,
+      carbs_g: it.carbs,
+      fat_g: it.fat,
+      confidence: 'high',
+    })),
+    totals: {
+      calories: data.totalCalories,
+      protein_g: data.totalProtein,
+      carbs_g: data.totalCarbs,
+      fat_g: data.totalFat,
+    },
+    overall_confidence: 'high',
   }
-
-  return data as NutritionAnalysisResult
 }
 
 export async function saveFoodLog(params: {
@@ -131,10 +144,7 @@ export async function ocrLabel(
   imageBase64: string,
   mediaType: string = 'image/jpeg'
 ) {
-  const { data, error } = await supabase.functions.invoke('ocr-label', {
-    body: { imageBase64, mediaType },
-  })
-
-  if (error) throw new Error(error.message)
+  const dataUri = imageBase64.startsWith('data:') ? imageBase64 : `data:${mediaType};base64,${imageBase64}`
+  const { data } = await aiService.scanNutritionLabel(dataUri)
   return data
 }

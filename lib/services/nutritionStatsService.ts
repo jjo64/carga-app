@@ -1,4 +1,6 @@
 import { FoodLog, FoodItemParsed, NutritionDayStats, FoodMicronutrient } from '@/types'
+import { getScaledCommonFoodMicronutrients } from '@/constants/commonFoodsDatabase'
+import { matchCommonFoodByName } from './nutritionUtils'
 
 export interface DailyTargets {
   targetCals: number
@@ -114,14 +116,30 @@ export function calculateDayNutritionStats(
         ultraProcessedCount++
       }
 
+      const grams = food.quantity_g || 100
+      const inferredMatch =
+        (!food.micronutrients || food.micronutrients.length === 0 || typeof food.fiber_g !== 'number')
+          ? matchCommonFoodByName(food.name)
+          : null
+
       if (typeof food.sugars_g === 'number') totalSugars += food.sugars_g
       if (typeof food.saturated_fat_g === 'number') totalSatFat += food.saturated_fat_g
       if (typeof food.salt_g === 'number') totalSalt += food.salt_g
       if (typeof food.sodium_mg === 'number') totalSodium += food.sodium_mg
-      if (typeof food.fiber_g === 'number') totalFiber += food.fiber_g
+      if (typeof food.fiber_g === 'number') {
+        totalFiber += food.fiber_g
+      } else if (inferredMatch?.item.fiber) {
+        totalFiber += (inferredMatch.item.fiber * grams) / 100
+      }
 
-      // Sumar micronutrientes
-      const micros = food.micronutrients || []
+      // Sumar micronutrientes explícitos o inferidos desde la base curada de alimentos reales
+      const micros: FoodMicronutrient[] =
+        food.micronutrients && food.micronutrients.length > 0
+          ? food.micronutrients
+          : inferredMatch
+          ? getScaledCommonFoodMicronutrients(inferredMatch.item.id, grams)
+          : []
+
       micros.forEach((m) => {
         const { key, displayName } = normalizeMicronutrientName(m.name)
         const parsed = parseNutrientAmount(m.amount || m.amountPerServing || m.amountPer100g)

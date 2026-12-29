@@ -11,7 +11,7 @@ interface MacroItemProps {
 }
 
 function MacroMiniRing({ label, consumed, target, color }: MacroItemProps) {
-  const [showConsumed, setShowConsumed] = useState(false)
+  const [showConsumed, setShowConsumed] = useState(true)
   const size = 76
   const strokeWidth = 5
   const radius = (size - strokeWidth) / 2
@@ -61,7 +61,7 @@ function MacroMiniRing({ label, consumed, target, color }: MacroItemProps) {
 
       <Text style={styles.macroLabelText}>{label}</Text>
       <Text style={styles.macroSubText}>
-        {showConsumed ? `${Math.round(target)} meta` : `${Math.round(remaining)} restante`}
+        {showConsumed ? `${Math.round(remaining)} rest.` : `${Math.round(target)} meta`}
       </Text>
     </View>
   )
@@ -88,7 +88,7 @@ export default function NutritionHeroCard({
   fatConsumed,
   fatTarget,
 }: Props) {
-  const [showConsumedCalories, setShowConsumedCalories] = useState(false)
+  const [showConsumedCalories, setShowConsumedCalories] = useState(true)
 
   // Calorie Gauge calculations
   const gaugeSize = 160
@@ -111,8 +111,7 @@ export default function NutritionHeroCard({
     <Pressable
       style={styles.card}
       onPress={() => {
-        // Al tocar fuera del gauge/anillos, resetea a las calorías totales
-        setShowConsumedCalories(false)
+        setShowConsumedCalories(true)
       }}
     >
       {/* Top Half: Large Calorie Gauge Ring */}
@@ -167,6 +166,10 @@ export default function NutritionHeroCard({
       <View style={styles.divider} />
 
       {/* Bottom Half: 3 Circular Macro Rings */}
+      <Text style={styles.tapHintText}>
+        Toca los círculos para alternar consumido / meta
+      </Text>
+
       <View style={styles.macrosRow}>
         <MacroMiniRing
           label="Proteínas"
@@ -245,6 +248,13 @@ const styles = StyleSheet.create({
     height: 1,
     backgroundColor: '#27272A', // Zinc 800 divider
     marginHorizontal: 8,
+  },
+  tapHintText: {
+    color: '#71717A',
+    fontSize: 10.5,
+    fontWeight: '600',
+    textAlign: 'center',
+    marginBottom: -8,
   },
   macrosRow: {
     flexDirection: 'row',

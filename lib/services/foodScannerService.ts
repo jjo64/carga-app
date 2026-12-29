@@ -306,7 +306,7 @@ export const foodScannerService = {
 
   // =========================================================================
   // NIVEL 3: Escaneo de Tabla Nutricional / OCR con IA (Claude Haiku 4.5 Vision)
-  // Con auditoría programática post-parse de kJ/kcal, huella perceptual y base de datos
+  // Con compresión previa al hash, una única llamada Vision, validación kJ/kcal y BD
   // =========================================================================
   async scanLabelWithAi(
     imageUriOrBase64: string,
@@ -318,7 +318,8 @@ export const foodScannerService = {
     latencyMs: number
   }> {
     const startTime = Date.now()
-    const imageHash = computeImagePerceptualHash(imageUriOrBase64)
+    const optimized = await optimizeImageForVision(imageUriOrBase64, 1024, 1024, 0.7)
+    const imageHash = computeImagePerceptualHash(optimized.base64)
 
     // 1. CAPA 0: Comprobar si esta imagen exacta o muy similar ya se procesó ($0.00)
     try {
@@ -338,9 +339,10 @@ export const foodScannerService = {
       // Continuar al flujo estándar
     }
 
-    // 2. CAPA 1: Detección rápida de código de barras visible en la foto ($0.00)
+    // 2. CAPA 1: Detección local gratuita ($0.00) SOLO en navegador si soporta BarcodeDetector;
+    // en móvil NO gastamos una segunda llamada de IA previa porque scanNutritionLabel ya extrae barcode.
     let detectedBarcode = optionalBarcode || null
-    if (!detectedBarcode) {
+    if (!detectedBarcode && typeof window !== 'undefined' && 'BarcodeDetector' in window) {
       try {
         detectedBarcode = await foodScannerService.extractBarcodeFromImage(imageUriOrBase64)
       } catch {
@@ -348,10 +350,10 @@ export const foodScannerService = {
       }
     }
 
-    // 3. CAPA 2: Llamada a Claude Haiku 4.5 Vision
-    const { data: rawAiResult, metrics } = await aiService.scanNutritionLabel(imageUriOrBase64)
+    // 3. CAPA 2: Única llamada a Claude Haiku 4.5 Vision (reutilizando la imagen ya optimizada)
+    const { data: rawAiResult, metrics } = await aiService.scanNutritionLabel(imageUriOrBase64, optimized)
     const aiResult = sanitizeNutritionalLabelValues(rawAiResult)
-    detectedBarcode = detectedBarcode || aiResult.barcode || null
+    detectedBarcode = detectedBarcode || (aiResult.barcode ? aiResult.barcode.replace(/\D/g, '') : null) || null
 
     let finalName = aiResult.productName || 'Producto Escaneado por IA'
     let finalBrand = aiResult.brand || null
@@ -368,7 +370,7 @@ export const foodScannerService = {
     let officialProduct: FoodProduct | null = null
 
     // CORROBORACIÓN: Si se detectó un código de barras (EAN), corroboramos con la API oficial
-    if (detectedBarcode) {
+    if (detectedBarcode && detectedBarcode.length >= 8) {
       try {
         const officialLookup = await foodScannerService.lookupByBarcode(detectedBarcode)
         if (officialLookup?.product) {
@@ -423,7 +425,7 @@ export const foodScannerService = {
       sourceLabel: isCorroboratedWithApi ? 'Corroborado con API Oficial' : 'Lector OCR de Etiqueta (IA Auditado)',
     }
 
-    // 4. GUARDADO GLOBAL: Persistir en Supabase, AsyncStorage y huella perceptual para siempre
+    // 4. GUARDADO GLOBAL: Persistir en Supabase, AsyncStorage y caché de imagen
     await foodScannerService.saveToLocalCache(product)
     await foodScannerService.persistProductToDatabase(product)
     await saveProductByImageHash(imageHash, { product, aiResult })
@@ -439,7 +441,10 @@ export const foodScannerService = {
   // =========================================================================
   // NIVEL 3: Escaneo de Plato de Comida con IA (Claude Haiku 4.5 Vision)
   // =========================================================================
-  async scanPlateWithAi(imageUriOrBase64: string): Promise<{
+  async scanPlateWithAi(
+    imageUriOrBase64: string,
+    contextHint?: string
+  ): Promise<{
     mealName: string
     items: FoodPlateItem[]
     totalCalories: number
@@ -450,9 +455,10 @@ export const foodScannerService = {
     latencyMs: number
   }> {
     const startTime = Date.now()
-    const imageHash = computeImagePerceptualHash(imageUriOrBase64)
+    const optimized = await optimizeImageForVision(imageUriOrBase64, 1024, 1024, 0.7)
+    const imageHash = computeImagePerceptualHash(`${optimized.base64}_${contextHint || ''}`)
 
-    // 1. CAPA 0: Comprobar huella perceptual ($0.00)
+    // 1. CAPA 0: Comprobar caché de imagen ($0.00)
     try {
       const cached = await getCachedProductByImageHash<{
         mealName: string
@@ -473,7 +479,7 @@ export const foodScannerService = {
       // Continuar
     }
 
-    const { data: aiResult, metrics } = await aiService.scanMealPlate(imageUriOrBase64)
+    const { data: aiResult, metrics } = await aiService.scanMealPlate(imageUriOrBase64, contextHint, optimized)
 
     const scanOutput = {
       mealName: aiResult.mealName || 'Plato Detectado por IA',
@@ -489,6 +495,101 @@ export const foodScannerService = {
     await saveProductByImageHash(imageHash, scanOutput)
 
     return scanOutput
+  },
+
+  // =========================================================================
+  // Búsqueda Unificada ($0): Caché Local -> Supabase food_products -> OFF opcional
+  // =========================================================================
+  async searchUnifiedFoods(
+    query: string,
+    options?: { includeOpenFoodFacts?: boolean }
+  ): Promise<FoodProduct[]> {
+    const clean = query.trim()
+    if (clean.length < 2) return []
+
+    const normClean = clean.toLowerCase()
+    const results: FoodProduct[] = []
+    const seenKeys = new Set<string>()
+
+    const pushUnique = (p: FoodProduct) => {
+      const key = p.barcode ? `b:${p.barcode}` : `n:${p.name.toLowerCase()}:${(p.brand || '').toLowerCase()}`
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key)
+        results.push(p)
+      }
+    }
+
+    // 1. Caché local AsyncStorage
+    try {
+      const raw = await AsyncStorage.getItem(LOCAL_PRODUCTS_CACHE_KEY)
+      if (raw) {
+        const localList: FoodProduct[] = JSON.parse(raw)
+        localList
+          .filter(
+            (p) =>
+              p.name.toLowerCase().includes(normClean) ||
+              (p.brand && p.brand.toLowerCase().includes(normClean))
+          )
+          .slice(0, 6)
+          .forEach(pushUnique)
+      }
+    } catch {
+      // Silencioso
+    }
+
+    // 2. Supabase `food_products` (índice en español / nombre / marca)
+    try {
+      const safeTerm = clean.replace(/[%_,()]/g, ' ').trim()
+      if (safeTerm.length >= 2) {
+        const { data: rows } = await supabase
+          .from('food_products')
+          .select('*')
+          .or(`name.ilike.%${safeTerm}%,brand.ilike.%${safeTerm}%`)
+          .order('is_verified', { ascending: false })
+          .order('verified_count', { ascending: false })
+          .limit(12)
+
+        if (rows && rows.length > 0) {
+          rows.forEach((dbProduct: any) => {
+            pushUnique({
+              id: dbProduct.id,
+              barcode: dbProduct.barcode,
+              name: dbProduct.name,
+              brand: dbProduct.brand,
+              servingSizeG: Number(dbProduct.serving_size_g) || 100,
+              servingName: dbProduct.serving_name || '100g',
+              calories: Number(dbProduct.calories) || 0,
+              protein: Number(dbProduct.protein) || 0,
+              carbs: Number(dbProduct.carbs) || 0,
+              fat: Number(dbProduct.fat) || 0,
+              sugars: Number(dbProduct.sugars) || 0,
+              saturatedFat: typeof dbProduct.saturated_fat === 'number' ? dbProduct.saturated_fat : undefined,
+              saltG: typeof dbProduct.salt_g === 'number' ? dbProduct.salt_g : undefined,
+              fiber: Number(dbProduct.fiber) || 0,
+              sodiumMg: Number(dbProduct.sodium_mg) || 0,
+              ingredients: dbProduct.ingredients || [],
+              ultraProcessedScore: dbProduct.ultra_processed_score || 1,
+              dataSource: dbProduct.data_source === 'user_custom' ? 'user' : (dbProduct.data_source || 'verified'),
+              isVerified: Boolean(dbProduct.is_verified),
+              verifiedCount: dbProduct.verified_count || 0,
+              sourceLabel: 'Base Comunitaria Carga',
+            })
+          })
+        }
+      }
+    } catch {
+      // Silencioso si offline
+    }
+
+    // 3. Open Food Facts opcional (cuando el usuario pulsa "Buscar en Open Food Facts")
+    if (options?.includeOpenFoodFacts) {
+      const offMatch = await searchOpenFoodFactsByName(clean)
+      if (offMatch) {
+        pushUnique(offMatch)
+      }
+    }
+
+    return results
   },
 
   // =========================================================================
@@ -520,7 +621,7 @@ export const foodScannerService = {
         sodium_mg: product.sodiumMg || 0,
         ingredients: product.ingredients || [],
         ultra_processed_score: product.ultraProcessedScore || 1,
-        data_source: product.dataSource,
+        data_source: product.dataSource === 'user' ? 'user_custom' : product.dataSource,
         is_verified: product.dataSource === 'openfoodfacts' || product.dataSource === 'verified',
         created_by: currentUserId,
       }
@@ -529,7 +630,23 @@ export const foodScannerService = {
         payload.barcode = product.barcode.trim()
         await supabase.from('food_products').upsert(payload, { onConflict: 'barcode' })
       } else {
-        await supabase.from('food_products').insert(payload)
+        // Evitar duplicados por (name, brand) cuando no hay código de barras
+        let query = supabase
+          .from('food_products')
+          .select('id')
+          .ilike('name', product.name.trim())
+          .limit(1)
+
+        if (product.brand && product.brand.trim()) {
+          query = query.ilike('brand', product.brand.trim())
+        } else {
+          query = query.is('brand', null)
+        }
+
+        const { data: existing } = await query.maybeSingle()
+        if (!existing) {
+          await supabase.from('food_products').insert(payload)
+        }
       }
     } catch (err) {
       console.warn('[FoodScanner] Error guardando producto en Supabase:', err)

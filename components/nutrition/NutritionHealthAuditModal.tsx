@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
   Platform,
 } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import {
   HeartPulse,
   Sparkles,
@@ -40,6 +41,7 @@ export default function NutritionHealthAuditModal({
   dayStats,
   logs,
 }: NutritionHealthAuditModalProps) {
+  const insets = useSafeAreaInsets()
   const [loadingAi, setLoadingAi] = useState(false)
   const [auditResult, setAuditResult] = useState<NutritionHealthAuditResult | null>(null)
 
@@ -103,18 +105,18 @@ export default function NutritionHealthAuditModal({
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={styles.overlay}>
-        <View style={styles.sheet}>
+        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 20) }]}>
           {/* Handle */}
           <View style={styles.handle} />
 
           {/* Header */}
           <View style={styles.header}>
-            <View>
+            <View style={{ flex: 1, marginRight: 10 }}>
               <View style={styles.badgeRow}>
                 <HeartPulse size={14} color="#10B981" />
                 <Text style={styles.badgeText}>CONTROL DE SALUD & MICRONUTRIENTES</Text>
               </View>
-              <Text style={styles.title}>Auditoría Nutricional</Text>
+              <Text style={styles.title} numberOfLines={1}>Auditoría Nutricional</Text>
             </View>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn} activeOpacity={0.7}>
               <X size={18} color="rgba(255,255,255,0.7)" />
@@ -345,10 +347,10 @@ export default function NutritionHealthAuditModal({
               activeOpacity={0.85}
             >
               {loadingAi ? (
-                <ActivityIndicator color="#0F172A" />
+                <ActivityIndicator color="#09090B" />
               ) : (
                 <>
-                  <Sparkles size={18} color="#0F172A" />
+                  <Sparkles size={18} color="#09090B" />
                   <Text style={styles.aiAuditBtnText}>
                     {auditResult ? 'VOLVER A AUDITAR CON IA' : 'AUDITAR SALUD CON IA'}
                   </Text>
@@ -475,18 +477,18 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   sheet: {
-    backgroundColor: '#0A0F1D',
+    backgroundColor: '#121215',
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     maxHeight: '92%',
     paddingBottom: Platform.OS === 'ios' ? 34 : 20,
     borderTopWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
+    borderColor: '#27272A',
   },
   handle: {
     width: 38,
     height: 4,
-    backgroundColor: 'rgba(255,255,255,0.2)',
+    backgroundColor: '#3F3F46',
     borderRadius: 2,
     alignSelf: 'center',
     marginTop: 10,
@@ -499,7 +501,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255,255,255,0.06)',
+    borderBottomColor: '#27272A',
   },
   badgeRow: {
     flexDirection: 'row',
@@ -514,7 +516,7 @@ const styles = StyleSheet.create({
     letterSpacing: 1.2,
   },
   title: {
-    color: '#FFFFFF',
+    color: '#FAFAFA',
     fontSize: 20,
     fontWeight: '900',
   },
@@ -522,7 +524,9 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 10,
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: '#18181B',
+    borderWidth: 1,
+    borderColor: '#27272A',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -548,7 +552,7 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
   sectionHeader: {
-    color: '#94A3B8',
+    color: '#A1A1AA',
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 1.2,
@@ -559,15 +563,15 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   healthCard: {
-    backgroundColor: '#111827',
+    backgroundColor: '#18181B',
     borderRadius: 14,
     padding: 12,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)',
+    borderColor: '#27272A',
   },
   healthCardWarning: {
     borderColor: 'rgba(239,68,68,0.35)',
-    backgroundColor: '#1B131D',
+    backgroundColor: 'rgba(239,68,68,0.06)',
   },
   healthCardTop: {
     flexDirection: 'row',
@@ -576,7 +580,7 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   healthCardTitle: {
-    color: '#E2E8F0',
+    color: '#FAFAFA',
     fontSize: 13,
     fontWeight: '700',
   },
@@ -586,7 +590,7 @@ const styles = StyleSheet.create({
   },
   progressBarBg: {
     height: 6,
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: '#27272A',
     borderRadius: 3,
     overflow: 'hidden',
     marginVertical: 4,
@@ -596,7 +600,7 @@ const styles = StyleSheet.create({
     borderRadius: 3,
   },
   healthCardFoot: {
-    color: '#94A3B8',
+    color: '#A1A1AA',
     fontSize: 10.5,
     marginTop: 2,
   },
@@ -604,20 +608,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    backgroundColor: '#111827',
+    backgroundColor: '#18181B',
     borderRadius: 14,
     padding: 14,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)',
+    borderColor: '#27272A',
     marginBottom: 16,
   },
   processedRatioTitle: {
-    color: '#FFFFFF',
+    color: '#FAFAFA',
     fontSize: 13,
     fontWeight: '700',
   },
   processedRatioSub: {
-    color: '#94A3B8',
+    color: '#A1A1AA',
     fontSize: 11,
     marginTop: 2,
   },
@@ -645,14 +649,14 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   emptyMicrosBox: {
-    backgroundColor: '#111827',
+    backgroundColor: '#18181B',
     borderRadius: 14,
     padding: 16,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)',
+    borderColor: '#27272A',
   },
   emptyMicrosText: {
-    color: '#64748B',
+    color: '#71717A',
     fontSize: 12,
     lineHeight: 17,
   },
@@ -663,11 +667,11 @@ const styles = StyleSheet.create({
   },
   microItemCard: {
     width: '48.5%',
-    backgroundColor: '#111827',
+    backgroundColor: '#18181B',
     borderRadius: 12,
     padding: 10,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.04)',
+    borderColor: '#27272A',
   },
   microItemTop: {
     flexDirection: 'row',
@@ -676,7 +680,7 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   microItemName: {
-    color: '#FFFFFF',
+    color: '#FAFAFA',
     fontSize: 12,
     fontWeight: '700',
   },
@@ -687,7 +691,7 @@ const styles = StyleSheet.create({
   },
   microProgressBarBg: {
     height: 4,
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: '#27272A',
     borderRadius: 2,
     overflow: 'hidden',
     marginVertical: 4,
@@ -697,7 +701,7 @@ const styles = StyleSheet.create({
     borderRadius: 2,
   },
   microItemFoot: {
-    color: '#64748B',
+    color: '#71717A',
     fontSize: 9.5,
     fontWeight: '600',
   },
@@ -706,17 +710,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: '#38BDF8',
+    backgroundColor: '#FAFAFA',
     paddingVertical: 14,
     borderRadius: 16,
     marginBottom: 16,
-    shadowColor: '#38BDF8',
-    shadowOpacity: 0.3,
-    shadowRadius: 10,
-    elevation: 4,
   },
   aiAuditBtnText: {
-    color: '#0F172A',
+    color: '#09090B',
     fontSize: 13,
     fontWeight: '900',
     letterSpacing: 1,
@@ -728,59 +728,59 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
-    backgroundColor: '#111827',
+    backgroundColor: '#18181B',
     borderRadius: 18,
     padding: 16,
     borderWidth: 1,
-    borderColor: 'rgba(56,189,248,0.3)',
+    borderColor: 'rgba(167,139,250,0.35)',
   },
   scoreCircle: {
     width: 60,
     height: 60,
     borderRadius: 30,
-    backgroundColor: '#0F2942',
+    backgroundColor: 'rgba(124,58,237,0.16)',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,
-    borderColor: '#38BDF8',
+    borderColor: '#A78BFA',
   },
   scoreNumber: {
-    color: '#FFFFFF',
+    color: '#FAFAFA',
     fontSize: 20,
     fontWeight: '900',
   },
   scoreMax: {
-    color: '#38BDF8',
+    color: '#C4B5FD',
     fontSize: 10,
     fontWeight: '700',
   },
   scoreTitle: {
-    color: '#94A3B8',
+    color: '#A1A1AA',
     fontSize: 11,
     fontWeight: '700',
   },
   scoreVerdict: {
-    color: '#FFFFFF',
+    color: '#FAFAFA',
     fontSize: 13,
     fontWeight: '600',
     marginTop: 2,
     lineHeight: 18,
   },
   verdictsCard: {
-    backgroundColor: '#111827',
+    backgroundColor: '#18181B',
     borderRadius: 14,
     padding: 12,
     gap: 6,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)',
+    borderColor: '#27272A',
   },
   verdictItem: {
-    color: '#CBD5E1',
+    color: '#D4D4D8',
     fontSize: 12,
     lineHeight: 17,
   },
   subSectionTitle: {
-    color: '#94A3B8',
+    color: '#A1A1AA',
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 1,
@@ -804,7 +804,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   warningItemMessage: {
-    color: '#CBD5E1',
+    color: '#D4D4D8',
     fontSize: 11.5,
     marginTop: 2,
     lineHeight: 16,
@@ -813,11 +813,11 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   deficiencyCard: {
-    backgroundColor: '#111827',
+    backgroundColor: '#18181B',
     borderRadius: 14,
     padding: 12,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)',
+    borderColor: '#27272A',
   },
   deficiencyHeader: {
     flexDirection: 'row',
@@ -840,7 +840,7 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   deficiencyWhy: {
-    color: '#94A3B8',
+    color: '#A1A1AA',
     fontSize: 11.5,
     lineHeight: 16,
     marginBottom: 6,
@@ -851,24 +851,25 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   foodSourcesLabel: {
-    color: '#64748B',
+    color: '#71717A',
     fontSize: 10.5,
     fontWeight: '700',
   },
   foodSourcesText: {
-    color: '#E2E8F0',
+    color: '#FAFAFA',
     fontSize: 11,
     fontWeight: '600',
+    flex: 1,
   },
   recommendationsSection: {
     gap: 8,
   },
   recFoodCard: {
-    backgroundColor: '#111827',
+    backgroundColor: '#18181B',
     borderRadius: 14,
     padding: 12,
     borderWidth: 1,
-    borderColor: 'rgba(56,189,248,0.2)',
+    borderColor: 'rgba(56,189,248,0.25)',
   },
   recFoodHeader: {
     flexDirection: 'row',
@@ -877,7 +878,7 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   recFoodName: {
-    color: '#FFFFFF',
+    color: '#FAFAFA',
     fontSize: 14,
     fontWeight: '800',
   },
@@ -887,7 +888,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   recFoodBenefit: {
-    color: '#94A3B8',
+    color: '#A1A1AA',
     fontSize: 11.5,
     lineHeight: 16,
     marginBottom: 8,
@@ -912,7 +913,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 10,
-    backgroundColor: '#111827',
+    backgroundColor: '#18181B',
     borderRadius: 14,
     padding: 14,
     borderWidth: 1,
@@ -920,7 +921,7 @@ const styles = StyleSheet.create({
   },
   cleanEatingText: {
     flex: 1,
-    color: '#E2E8F0',
+    color: '#FAFAFA',
     fontSize: 12,
     lineHeight: 17,
   },

@@ -10,6 +10,7 @@ import {
 import { supabase } from '../supabase'
 import { FoodLog, DailySummary, MealType, FoodItemParsed, NutritionDayStats } from '@/types'
 import { calculateDailyNutritionTargets } from '../utils/calories'
+import { getSavedAdaptiveSnapshot } from '../services/adaptiveMetabolismService'
 import { calculateDayNutritionStats, generateHistoryDateRangeStats } from '../services/nutritionStatsService'
 
 export function useNutrition(initialDate?: string) {
@@ -23,13 +24,29 @@ export function useNutrition(initialDate?: string) {
   const [rangeLogs, setRangeLogs] = useState<FoodLog[]>([])
   const [summary, setSummary] = useState<DailySummary | null>(null)
   const [dayBurnedCalories, setDayBurnedCalories] = useState<number>(0)
+  const [adaptiveTdeeOverride, setAdaptiveTdeeOverride] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
   const [historyLoading, setHistoryLoading] = useState(false)
 
-  // Targets calculados exactamente para la fecha seleccionada con su quema de entrenamiento
+  useEffect(() => {
+    getSavedAdaptiveSnapshot()
+      .then((snap) => {
+        if (snap && snap.confidence !== 'learning') {
+          setAdaptiveTdeeOverride(snap.calibratedTdee)
+        }
+      })
+      .catch(() => {})
+  }, [])
+
+  // Targets calculados exactamente para la fecha seleccionada con su quema de entrenamiento y TDEE calibrado
   const targets = useMemo(() => {
     const weight = profile?.weight_kg || profile?.initial_weight_kg || 75
-    const computed = calculateDailyNutritionTargets(profile, weight, dayBurnedCalories)
+    const computed = calculateDailyNutritionTargets(
+      profile,
+      weight,
+      dayBurnedCalories,
+      adaptiveTdeeOverride
+    )
     return {
       targetCals: computed.targetCalories,
       targetProtein: computed.proteinTarget,
@@ -38,7 +55,7 @@ export function useNutrition(initialDate?: string) {
       baseTargetCals: computed.targetCalories - dayBurnedCalories,
       burnedCalories: dayBurnedCalories,
     }
-  }, [profile, dayBurnedCalories])
+  }, [profile, dayBurnedCalories, adaptiveTdeeOverride])
 
   const fetchLogs = useCallback(async () => {
     if (!user) return
