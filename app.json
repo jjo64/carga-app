@@ -35,7 +35,15 @@
         "android.permission.FOREGROUND_SERVICE_HEALTH",
         "android.permission.POST_NOTIFICATIONS",
         "android.permission.VIBRATE",
-        "android.permission.WAKE_LOCK"
+        "android.permission.WAKE_LOCK",
+        "android.permission.health.READ_STEPS",
+        "android.permission.health.READ_DISTANCE",
+        "android.permission.health.READ_ACTIVE_CALORIES_BURNED",
+        "android.permission.health.READ_TOTAL_CALORIES_BURNED",
+        "android.permission.health.READ_HEART_RATE",
+        "android.permission.health.READ_RESTING_HEART_RATE",
+        "android.permission.health.READ_SLEEP",
+        "android.permission.health.READ_EXERCISE"
       ]
     },
     "web": {
@@ -54,6 +62,13 @@
           "cameraPermission": "Permite a Carga usar la cámara para fotografiar alimentos y tablas nutricionales."
         }
       ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Permite a Carga usar la cámara para escanear códigos de barras al instante."
+        }
+      ],
+      "react-native-health-connect",
       "expo-font"
     ],
     "experiments": {

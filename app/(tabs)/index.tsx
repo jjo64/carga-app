@@ -21,6 +21,8 @@ import { useNutrition } from '@/lib/hooks/useNutrition'
 import { calculateDailyNutritionTargets } from '@/lib/utils/calories'
 import { useSleep } from '@/lib/hooks/useSleep'
 import { useSteps } from '@/lib/hooks/useSteps'
+import { useActiveWorkout } from '@/lib/hooks/useActiveWorkout'
+import { useAdaptiveIntelligence } from '@/lib/hooks/useAdaptiveIntelligence'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { calculateReadinessScore } from '@/lib/services/readinessService'
 import { useGamification } from '@/lib/hooks/useGamification'
@@ -131,17 +133,32 @@ export default function DashboardScreen() {
       return days.includes(todayDayName)
     }) || (routines.length > 0 ? routines[0] : null)
 
-  // Sleep & Steps & Readiness evaluation
-  const { todayRecord: todaySleep, estimatedSleep, logSleep } = useSleep()
+  // Sleep & Steps & Watch Biometrics & Readiness evaluation
+  const { todayRecord: todaySleep, estimatedSleep, logSleep, dismissEstimatedSleep } = useSleep()
   const { todayRecord: todaySteps } = useSteps()
+  const { activeWorkout } = useActiveWorkout()
+  const {
+    healthStatus,
+    restingHrBaseline,
+    refresh: refreshAdaptive,
+  } = useAdaptiveIntelligence()
   const [sleepModalVisible, setSleepModalVisible] = useState(false)
+  const hasFloatingBar = Boolean(activeWorkout?.isMinimized)
+
+  const resolvedSleepHours = todaySleep
+    ? todaySleep.durationMinutes / 60
+    : healthStatus?.syncedMetrics?.sleepHoursToday && healthStatus.syncedMetrics.sleepHoursToday > 0
+    ? healthStatus.syncedMetrics.sleepHoursToday
+    : 7.5
 
   const readiness = calculateReadinessScore({
     todaySleep,
-    estimatedSleepHours: todaySleep ? todaySleep.durationMinutes / 60 : 7.5,
+    estimatedSleepHours: resolvedSleepHours,
     recentWorkouts: history,
-    yesterdaySteps: todaySteps?.steps || 7000,
+    yesterdaySteps: healthStatus?.syncedMetrics?.stepsToday || todaySteps?.steps || 7000,
     yesterdayNutritionMet: true,
+    restingHrToday: healthStatus?.syncedMetrics?.restingHr,
+    restingHrBaseline,
   })
 
   const handleSaveSleep = async (data: any) => {
@@ -173,14 +190,17 @@ export default function DashboardScreen() {
           styles.content,
           {
             paddingTop: insets.top + 8,
-            paddingBottom: insets.bottom + 48,
+            paddingBottom: insets.bottom + (hasFloatingBar ? 104 : 36),
           },
         ]}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
             refreshing={loading}
-            onRefresh={refetch}
+            onRefresh={() => {
+              refetch()
+              refreshAdaptive()
+            }}
             tintColor="#FAFAFA"
           />
         }
@@ -188,8 +208,12 @@ export default function DashboardScreen() {
         {/* ── 1. Header (Saludo + Fecha + Racha Badge + Avatar 40x40) ── */}
         <View style={styles.header}>
           <View style={styles.headerTextCol}>
-            <Text style={styles.greetingTitle}>¡Hola, {userName}!</Text>
-            <Text style={styles.dateSubtitle}>{todayFormatted}</Text>
+            <Text style={styles.greetingTitle} numberOfLines={1} ellipsizeMode="tail">
+              ¡Hola, {userName}!
+            </Text>
+            <Text style={styles.dateSubtitle} numberOfLines={1}>
+              {todayFormatted}
+            </Text>
           </View>
 
           <View style={styles.headerRightRow}>
@@ -396,7 +420,12 @@ export default function DashboardScreen() {
       <MorningSleepCheckinModal
         visible={sleepModalVisible || !!estimatedSleep}
         estimated={estimatedSleep}
-        onClose={() => setSleepModalVisible(false)}
+        onClose={() => {
+          setSleepModalVisible(false)
+          if (estimatedSleep) {
+            dismissEstimatedSleep()
+          }
+        }}
         onSave={handleSaveSleep}
       />
     </View>
@@ -413,7 +442,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#09090B',
   },
   content: {
-    paddingHorizontal: 20,
+    paddingHorizontal: 18,
     gap: 16,
   },
   header: {
@@ -423,6 +452,9 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   headerTextCol: {
+    flex: 1,
+    minWidth: 0,
+    marginRight: 10,
     gap: 3,
   },
   greetingTitle: {

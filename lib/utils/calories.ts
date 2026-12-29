@@ -103,7 +103,8 @@ export interface NutritionTargets {
 export function calculateDailyNutritionTargets(
   profile?: Partial<Profile> | null,
   currentWeightKg?: number | null,
-  workoutBurnedCalories: number = 0
+  workoutBurnedCalories: number = 0,
+  adaptiveTdeeOverride?: number | null
 ): NutritionTargets {
   const resolvedWeight =
     currentWeightKg && currentWeightKg > 20
@@ -112,7 +113,10 @@ export function calculateDailyNutritionTargets(
 
   const bmr = calculateBMR(profile, resolvedWeight)
   const activity = profile?.activity_level || 'moderate'
-  const tdee = calculateTDEE(bmr, activity)
+  const tdee =
+    adaptiveTdeeOverride && adaptiveTdeeOverride > 900
+      ? Math.round(adaptiveTdeeOverride)
+      : calculateTDEE(bmr, activity)
   const baseTarget = calculateTargetCalories(tdee, profile?.goal)
   const targetCalories = Math.max(1200, baseTarget + workoutBurnedCalories)
 

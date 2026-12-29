@@ -45,5 +45,23 @@ export function formatAthleteProfileContext(profile?: AthleteProfileContext): st
     parts.push(`Metas nutricionales diarias: ${profile.targetDailyCalories || 'N/A'} kcal ${macros}`.trim())
   }
 
+  const learnedParts: string[] = []
+  if (profile.adaptiveTdee) learnedParts.push(`TDEE real calibrado: ${profile.adaptiveTdee} kcal`)
+  if (profile.ewmaWeightKg) learnedParts.push(`Peso suavizado EWMA: ${profile.ewmaWeightKg} kg`)
+  if (typeof profile.weeklyWeightTrendKg === 'number') {
+    const sign = profile.weeklyWeightTrendKg > 0 ? '+' : ''
+    learnedParts.push(`Tendencia semanal: ${sign}${profile.weeklyWeightTrendKg} kg/sem`)
+  }
+  if (profile.readinessScore) learnedParts.push(`Readiness hoy: ${profile.readinessScore}/100`)
+  if (profile.restingHr) learnedParts.push(`Pulso en reposo: ${profile.restingHr} bpm`)
+  if (profile.sleepHoursLastNight) learnedParts.push(`Sueño anoche: ${profile.sleepHoursLastNight}h`)
+  if (learnedParts.length > 0) {
+    parts.push(`Biometría adaptativa: ${learnedParts.join(' | ')}`)
+  }
+
+  if (profile.topFrequentFoods && profile.topFrequentFoods.length > 0) {
+    parts.push(`Alimentos habituales en su nevera: ${profile.topFrequentFoods.slice(0, 6).join(', ')}`)
+  }
+
   return parts.length > 0 ? `${parts.join('\n')}\n\n` : ''
 }

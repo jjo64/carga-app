@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../supabase'
 import { useAuth } from './useAuth'
 import { calculateDailyNutritionTargets } from '@/lib/utils/calories'
+import { getSavedAdaptiveSnapshot } from '@/lib/services/adaptiveMetabolismService'
 import { WorkoutSession } from '@/types'
 
 export interface DashboardMetrics {
@@ -83,8 +84,19 @@ export function useDashboard(targetDate?: string) {
       const todayWorkout = sessionData && sessionData.length > 0 ? (sessionData[0] as WorkoutSession) : null
       const workoutBurned = todayWorkout?.estimated_calories_burned || 0
 
-      // 4. Cálculos unificados y consistentes
-      const targets = calculateDailyNutritionTargets(profile, currentWeight, workoutBurned)
+      // 4. Cálculos unificados con TDEE adaptativo cuando ya existe calibración
+      const adaptiveSnapshot = await getSavedAdaptiveSnapshot()
+      const adaptiveOverride =
+        adaptiveSnapshot && adaptiveSnapshot.confidence !== 'learning'
+          ? adaptiveSnapshot.calibratedTdee
+          : null
+
+      const targets = calculateDailyNutritionTargets(
+        profile,
+        currentWeight,
+        workoutBurned,
+        adaptiveOverride
+      )
       const consumed = Math.round(foodTotals.calories)
       const balance = consumed - targets.targetCalories
 

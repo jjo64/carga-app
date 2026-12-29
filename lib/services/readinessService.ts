@@ -26,6 +26,9 @@ export function calculateReadinessScore(params: {
   recentWorkouts?: UserWorkoutHistoryItem[]
   yesterdaySteps?: number
   yesterdayNutritionMet?: boolean
+  restingHrToday?: number | null
+  restingHrBaseline?: number | null
+  subjectiveEnergy?: number | null // 1-5 check-in
 }): ReadinessEvaluation {
   const {
     todaySleep,
@@ -33,6 +36,9 @@ export function calculateReadinessScore(params: {
     recentWorkouts = [],
     yesterdaySteps = 7000,
     yesterdayNutritionMet = true,
+    restingHrToday,
+    restingHrBaseline,
+    subjectiveEnergy,
   } = params
 
   // 1. FACTOR SUEÑO (Hasta 40 puntos)
@@ -66,7 +72,7 @@ export function calculateReadinessScore(params: {
     else if (awakenings === 2) sleepScore += 3
     else sleepScore += 0
   } else {
-    // Estimación basal
+    // Estimación basal (incluye sueño leído desde Health Connect / reloj)
     if (sleepHours >= 7.5) sleepScore = 32
     else if (sleepHours >= 6.5) sleepScore = 26
     else sleepScore = 18
@@ -99,15 +105,27 @@ export function calculateReadinessScore(params: {
   else if (yesterdaySteps >= 6000) activityScore = 8
   else activityScore = 6
 
+  // 5. AJUSTE AUTONÓMICO POR PULSO EN REPOSO (Reloj / Health Connect) Y ENERGÍA SUBJETIVA
+  let autonomicAdjustment = 0
+  if (restingHrToday && restingHrBaseline && restingHrBaseline > 35) {
+    const hrDelta = restingHrToday - restingHrBaseline
+    if (hrDelta >= 6) autonomicAdjustment -= 10
+    else if (hrDelta >= 3) autonomicAdjustment -= 5
+    else if (hrDelta <= -2) autonomicAdjustment += 4
+  }
+  if (typeof subjectiveEnergy === 'number' && subjectiveEnergy >= 1 && subjectiveEnergy <= 5) {
+    autonomicAdjustment += (subjectiveEnergy - 3) * 3
+  }
+
   const totalScore = Math.min(
     100,
-    Math.max(25, Math.round(sleepScore + trainingScore + nutritionScore + activityScore))
+    Math.max(25, Math.round(sleepScore + trainingScore + nutritionScore + activityScore + autonomicAdjustment))
   )
 
   // Recuperación SNC y Muscular
   const cnsRecoveryPct = Math.min(
     100,
-    Math.round((remMin / 100) * 50 + (sleepHours / 8) * 50)
+    Math.max(20, Math.round((remMin / 100) * 50 + (sleepHours / 8) * 50 + autonomicAdjustment))
   )
   const muscularRecoveryPct = Math.min(
     100,
@@ -124,13 +142,15 @@ export function calculateReadinessScore(params: {
     status = 'optimal'
     title = 'Máxima Predisposición (PR Ready)'
     message =
-      'Excelente recuperación de sueño profundo y equilibrio neuromuscular. Tu sistema nervioso está listo para alta intensidad.'
+      'Excelente recuperación de sueño y equilibrio cardiovascular. Tu sistema nervioso está listo para alta intensidad.'
     actionTip = 'Hoy es un día ideal para intentar batir marcas (PR) o subir peso en tus primeros ejercicios.'
   } else if (totalScore < 60) {
     status = 'fatigued'
     title = 'Fatiga Residual Detectada'
     message =
-      'Déficit de sueño o alta fatiga acumulada de sesiones recientes. Tu recuperación neuromuscular está por debajo del 60%.'
+      restingHrToday && restingHrBaseline && restingHrToday - restingHrBaseline >= 4
+        ? `Tu pulso en reposo subió (+${Math.round(restingHrToday - restingHrBaseline)} bpm sobre tu base) o dormiste poco. Prioriza recuperación.`
+        : 'Déficit de sueño o alta fatiga acumulada de sesiones recientes. Tu recuperación neuromuscular está por debajo del 60%.'
     actionTip =
       'Recomendación IA: Reduce 1 serie en ejercicios accesorios y aumenta 30s el descanso entre series pesadas.'
   }

@@ -70,6 +70,14 @@ export interface AthleteProfileContext {
     carbs: number
     fat: number
   }
+  adaptiveTdee?: number
+  watchCalibrationFactor?: number
+  ewmaWeightKg?: number
+  weeklyWeightTrendKg?: number
+  readinessScore?: number
+  restingHr?: number
+  sleepHoursLastNight?: number
+  topFrequentFoods?: string[]
 }
 
 // ==========================================
@@ -247,7 +255,7 @@ export interface NaturalMealItem {
   protein: number
   carbs: number
   fat: number
-  source?: 'openfoodfacts' | 'ai_estimate'
+  source?: 'openfoodfacts' | 'ai_estimate' | 'local_db'
   barcode?: string | null
 }
 
